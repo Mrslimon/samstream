@@ -23,7 +23,7 @@ from aiosamstream.ocf import OcfTvState
 from aiosamstream.ocf.coap_tcp import GET, POST, code_text, code_value
 from homeassistant.components import media_source
 from homeassistant.components.camera import async_get_stream_source
-from homeassistant.components.media_player import (
+from homeassistant.components.media_player import (  # type: ignore[attr-defined]
     MediaPlayerDeviceClass,
     MediaPlayerEntity,
 )
