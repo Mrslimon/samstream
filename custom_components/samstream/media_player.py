@@ -412,6 +412,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
     async def async_turn_on(self) -> None:
         """Wake from standby, or Wake-on-LAN when the TV is unreachable."""
         coordinator = self.coordinator
+        coordinator.note_contact("command: turn on")
         await self._async_call(
             coordinator.tv.power_on(
                 coordinator.config_entry.data.get(CONF_MAC), coordinator.wol_target
@@ -451,6 +452,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
 
     async def async_turn_off(self) -> None:
         """Standby (a Frame: Art Mode, or fully off when set so)."""
+        self.coordinator.note_contact("command: turn off")
         await self._async_call(self._power_off())
         # The TV keeps answering for a few seconds while it shuts down.
         self.coordinator.async_set_updated_data(
@@ -1523,6 +1525,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 return
             if mac and second and second % WOL_REPEAT_SECONDS == 0:
                 # A missed wake-up: Wake-on-LAN again (never turns it off).
+                coordinator.note_contact("command: Wake-on-LAN again")
                 with contextlib.suppress(SamstreamError, OSError):
                     await coordinator.tv.wake_on_lan(mac, coordinator.wol_target)
             await asyncio.sleep(1)
@@ -1785,6 +1788,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         turning it fully off. Selecting the artwork needs SmartThings and is not
         possible over the local channel on newer Frames.
         """
+        self.coordinator.note_contact("command: art mode key")
         await self._async_call(self.coordinator.tv.toggle_art_mode())
         await self.coordinator.async_request_refresh()
 

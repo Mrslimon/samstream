@@ -2,6 +2,12 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.7b1 (2026-12-05, beta)
+
+### 🔎 What Samstream does with a TV that stops waking up
+
+- **New:** **Download diagnostics** has a `contact_log`: the last lines of what Samstream did with the TV, oldest first, with UTC times. It has the answers to the regular check ("on", "standby", or "no answer" with the kind of error and the slowest wait) and the power commands Samstream sent (turn on, turn off, the Art Mode key, Wake-on-LAN). The same line repeated is counted instead of listed again, so a night of checks is a few lines. It needs no debug logging. It is for a TV that sometimes does not wake after a long time off (#12): download the diagnostics after the TV is stuck, and the file shows the last thing Samstream did before.
+
 ## 0.4.6 (2026-12-05)
 
 The stable release of everything tested in the 0.4.5 and 0.4.6 betas. Thank you to everyone who

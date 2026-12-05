@@ -76,3 +76,19 @@ async def test_diagnostics_redact_stream_url_and_voice_webhook(
     assert "webhook-xyz" not in text
     assert "pass" not in text
     assert "url" in diagnostics["samstream_app"]["last_command"]["stream"]
+
+
+async def test_diagnostics_have_the_contact_log(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    setup_entry: MockConfigEntry,
+) -> None:
+    coordinator = setup_entry.runtime_data.coordinator
+    coordinator.note_contact("command: turn off")
+    diagnostics = await get_diagnostics_for_config_entry(hass, hass_client, setup_entry)
+
+    events = [line["event"] for line in diagnostics["contact_log"]]
+    assert "poll: on" in events
+    assert events[-1] == "command: turn off"
+    line = diagnostics["contact_log"][-1]
+    assert set(line) == {"first", "last", "count", "event", "detail", "slowest_s"}

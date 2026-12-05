@@ -509,7 +509,11 @@ into `config/custom_components/`, then do steps 2 and 3.
 
 ## Supported devices
 
-- **Tested:** 2023 QN800C and 2024 Frame (Tizen 9). TVs from 2019 (Tizen 5+) should work.
+- **Works on Tizen 9 first, and on older TVs too.** The main test TVs are a 2023 QN800C and a 2024
+  Frame (Tizen 9). Users have also reported Samstream working on a 2019 Q80 and a 2019 RU7020
+  (Tizen 5), a 2020 Q65T, a 2021 AU9000, a 2024 Q64D and a 2025 QN80F, and local control setup on a
+  2026 S90H. Not every feature has been tried on every one of them. TVs from 2019 (Tizen 5) on are
+  expected to work.
 - **2017 and 2018 (Tizen 3 and 4):** supported since 0.4.0, not yet confirmed on hardware. They
   have no .NET apps, so no native notifications or corner camera. 2016 and older: untested.
 - **Local control (OCF)** needs the TV's SmartThings service, which very old models lack. They

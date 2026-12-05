@@ -5,9 +5,10 @@ from __future__ import annotations
 import ipaddress
 import logging
 import time
+from collections import deque
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from aiosamstream import (
     KNOWN_APPS,
@@ -51,6 +52,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # A TV that has not named its inputs is asked again after this long.
 SOURCES_RETRY_SECONDS = 300
+# Lines kept in the contact log (the same line repeated counts as one).
+CONTACT_LOG_SIZE = 200
 
 # How long a camera or message waits to learn which app is on screen.
 FOREGROUND_BUDGET_SECONDS = 6.0
@@ -109,6 +112,9 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             ),
         )
         self.tv = tv
+        # What Samstream did with this TV, newest last, for Download diagnostics:
+        # a TV that stops answering overnight leaves no other trace.
+        self.contact_log: deque[dict[str, Any]] = deque(maxlen=CONTACT_LOG_SIZE)
         # Installed apps (id -> name the TV reports), refreshed while the TV is on.
         self.apps: dict[str, str] = {}
         self.app_versions: dict[str, str | None] = {}
@@ -182,17 +188,52 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             self._reading_sources = False
         return self.sources
 
+    def note_contact(
+        self, event: str, detail: str | None = None, started: float | None = None
+    ) -> None:
+        """Add one line to the contact log; the same line again is counted.
+
+        `started` (a `time.monotonic()` value) adds how long the TV took.
+        """
+        now = dt_util.utcnow().isoformat(timespec="seconds")
+        took = None if started is None else round(time.monotonic() - started, 2)
+        last = self.contact_log[-1] if self.contact_log else None
+        if last is not None and last["event"] == event and last["detail"] == detail:
+            last["last"] = now
+            last["count"] += 1
+            if took is not None:
+                last["slowest_s"] = max(last.get("slowest_s") or 0, took)
+            return
+        self.contact_log.append(
+            {
+                "first": now,
+                "last": now,
+                "count": 1,
+                "event": event,
+                "detail": detail,
+                "slowest_s": took,
+            }
+        )
+
     async def _async_read_tv(self) -> SamstreamState:
         previous = self.data
+        started = time.monotonic()
         try:
             info = await self.tv.device_info()
-        except SamstreamConnectionError:
+        except SamstreamConnectionError as err:
+            cause = err.__cause__
+            self.note_contact(
+                "poll: no answer",
+                type(cause).__name__ if cause is not None else type(err).__name__,
+                started,
+            )
             if previous is not None and previous.is_on:
                 _LOGGER.info("%s is off or unreachable", self.config_entry.title)
                 await self.tv.close()
             return SamstreamState(is_on=False, info=previous.info if previous else None)
 
         is_on = info.power_on is not False
+        self.note_contact("poll: on" if is_on else "poll: standby", None, started)
         if not is_on:
             if previous is not None and previous.is_on:
                 await self.tv.close()

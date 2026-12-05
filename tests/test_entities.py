@@ -1,5 +1,6 @@
 """Media player and diagnostic entities driving the mocked TV."""
 
+import time
 from dataclasses import replace
 from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock
@@ -322,3 +323,46 @@ async def test_old_remote_entity_is_removed(
     await hass.async_block_till_done()
     assert registry.async_get(old.entity_id) is None
     assert not hass.states.async_entity_ids("remote")
+
+
+async def test_contact_log_counts_repeats_and_keeps_the_slowest(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    coordinator = setup_entry.runtime_data.coordinator
+    coordinator.contact_log.clear()
+
+    coordinator.note_contact("poll: no answer", "TimeoutError", time.monotonic() - 2)
+    coordinator.note_contact("poll: no answer", "TimeoutError", time.monotonic() - 5)
+    coordinator.note_contact("poll: no answer", "ConnectError")
+    coordinator.note_contact("poll: no answer", "ConnectError")
+
+    first, second = coordinator.contact_log
+    assert (first["count"], first["detail"]) == (2, "TimeoutError")
+    assert first["slowest_s"] >= 5
+    assert (second["count"], second["detail"]) == (2, "ConnectError")
+
+
+async def test_contact_log_is_bounded(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    coordinator = setup_entry.runtime_data.coordinator
+    for number in range(500):
+        coordinator.note_contact(f"event {number}")
+    assert len(coordinator.contact_log) == 200
+    assert coordinator.contact_log[-1]["event"] == "event 499"
+
+
+async def test_polls_and_power_commands_are_logged(
+    hass: HomeAssistant, setup_entry: MockConfigEntry, mock_tv: MagicMock
+) -> None:
+    coordinator = setup_entry.runtime_data.coordinator
+    coordinator.contact_log.clear()
+
+    mock_tv.device_info.side_effect = SamstreamConnectionError("off")
+    await coordinator.async_refresh()
+    mock_tv.device_info.side_effect = None
+    mock_tv.device_info.return_value = replace(TV_INFO, power_on=False)
+    await coordinator.async_refresh()
+
+    events = [line["event"] for line in coordinator.contact_log]
+    assert events == ["poll: no answer", "poll: standby"]

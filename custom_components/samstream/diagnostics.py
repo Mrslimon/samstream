@@ -125,6 +125,10 @@ async def async_get_config_entry_diagnostics(
                 "playback": asdict(state.playback) if state.playback else None,
                 "device_info": asdict(state.info) if state.info else None,
             },
+            # What Samstream did with the TV, oldest first: its answers to the
+            # regular check (a repeated line is counted, with the slowest answer)
+            # and the power commands it sent. Times are UTC.
+            "contact_log": list(coordinator.contact_log),
             "apps": {
                 "source": coordinator.app_source,
                 "count": len(coordinator.apps),
