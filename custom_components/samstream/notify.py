@@ -7,8 +7,7 @@ screen takeover, there is the `show_notification` action.
 
 from __future__ import annotations
 
-from homeassistant.components.notify import NotifyEntity
-from homeassistant.components.notify.const import NotifyEntityFeature
+from homeassistant.components.notify import NotifyEntity, NotifyEntityFeature
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
