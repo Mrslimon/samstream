@@ -2,6 +2,12 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.7b2 (2026-12-05, beta)
+
+### 🛠️ Works again on Home Assistant 2026.6 and newer
+
+- **Fixed:** Samstream failed to set up on Home Assistant 2026.6 and newer, with `cannot import name 'MediaPlayerDeviceClass'` or `'NotifyEntityFeature'` in the log (#23). Home Assistant moved those two names, and Samstream now imports them from where they live. If you edited the files by hand as a workaround, this update replaces them. Thank you to [mbankovic](https://github.com/mbankovic) for the report and the exact fix, and to [Shiroe-95](https://github.com/Shiroe-95) for the pull request with a test (#24).
+
 ## 0.4.7b1 (2026-12-05, beta)
 
 ### 🔎 What Samstream does with a TV that stops waking up
