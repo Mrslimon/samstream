@@ -514,6 +514,9 @@ into `config/custom_components/`, then do steps 2 and 3.
   (Tizen 5), a 2020 Q65T, a 2021 AU9000, a 2024 Q64D and a 2025 QN80F, and local control setup on a
   2026 S90H. Not every feature has been tried on every one of them. TVs from 2019 (Tizen 5) on are
   expected to work.
+- **2020 Q70T (QN65Q70TAFXZA):** reported working by [CCOSTAN](https://github.com/CCOSTAN): the
+  native notifier installs and shows a live corner camera preview while a Roku plays over HDMI
+  (on a locally patched 0.4.4).
 - **2017 and 2018 (Tizen 3 and 4):** supported since 0.4.0, not yet confirmed on hardware. They
   have no .NET apps, so no native notifications or corner camera. 2016 and older: untested.
 - **Local control (OCF)** needs the TV's SmartThings service, which very old models lack. They
@@ -830,6 +833,8 @@ It builds on the work of others:
 - [CCOSTAN](https://github.com/CCOSTAN) reported, privately and with a proposed fix, that the TV relay addresses did
   not check who was asking and that corner picture addresses stayed valid too long
   ([security advisory](https://github.com/Mrslimon/samstream/security/advisories/GHSA-r7px-j7hw-gq89)). Fixed in 0.4.6.
+  Also confirmed the corner camera on a 2020 Q70T
+  ([#22](https://github.com/Mrslimon/samstream/pull/22)).
 
 ## Issues closed
 
