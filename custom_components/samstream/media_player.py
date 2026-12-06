@@ -176,6 +176,8 @@ class _Interruption:
     # The input under Samstream from local control, as an id `select_input`
     # takes ("dtv", "HDMI1").
     ocf_input: str | None = None
+    # A Frame was in Art Mode: closing the app lands on Home, so go back to it.
+    art_mode: bool = False
 
 
 @dataclass
@@ -1194,6 +1196,10 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             with contextlib.suppress(HomeAssistantError):
                 await self.async_close_app(SAMSTREAM_APP_ID)
             await self._async_turn_off_verified()
+        elif interruption.art_mode:
+            with contextlib.suppress(HomeAssistantError):
+                await self.async_close_app(SAMSTREAM_APP_ID)
+            await self._async_return_to_art_mode()
         elif interruption.previous_app is not None:
             await self._async_launch(interruption.previous_app)
             if interruption.resume:
@@ -1221,6 +1227,20 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 app_name=self.coordinator.apps.get(app_id, app_id) if app_id else None,
             )
         )
+
+    async def _async_return_to_art_mode(self) -> None:
+        """Put a Frame back into Art Mode after the camera.
+
+        The power key is what does it dependably (the art-app channel and the
+        local-control switch are ignored by some newer Frames), and it only
+        flips, so look first: the TV may already have gone back by itself.
+        """
+        await asyncio.sleep(INPUT_DELAY_SECONDS)
+        await self.coordinator.async_request_refresh()
+        ocf = self.coordinator.ocf_state()
+        if ocf is not None and ocf.art_mode:
+            return
+        await self._async_call(self.coordinator.tv.power_off(full=False))
 
     async def _async_return_to_input(self, interruption: _Interruption) -> None:
         """Switch to the input that was under Samstream, if one is known."""
@@ -1254,6 +1274,12 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         if not self.coordinator.data.is_on:
             return _Interruption(
                 was_on=False, previous_app=None, return_to_previous=pause
+            )
+        if (state := self.coordinator.ocf_state()) is not None and state.art_mode:
+            # Art Mode counts as "on", but there is nothing to pause: remember it
+            # so the return can put the Frame back (closing the app lands on Home).
+            return _Interruption(
+                was_on=True, previous_app=None, return_to_previous=pause, art_mode=True
             )
         if (ocf := self._ocf_on_input()) is not None:
             # No app to pause or reopen (the REST `visible` flag would still name
@@ -1334,6 +1360,8 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         if interruption.previous_app:
             if interruption.resume:
                 self.hass.async_create_task(self._async_resume_after_back())
+        elif interruption.art_mode:
+            self.hass.async_create_task(self._async_return_to_art_mode())
         elif interruption.was_on and interruption.return_to_previous:
             self.hass.async_create_task(self._async_return_to_input(interruption))
 

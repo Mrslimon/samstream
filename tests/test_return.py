@@ -519,3 +519,27 @@ async def test_frame_option_only_on_frames(hass: HomeAssistant) -> None:
         result["flow_id"], {"next_step_id": "tv_app"}
     )
     assert result["data_schema"]({})["frame_power"] == "art"
+
+
+async def test_art_mode_comes_back_after_the_camera(
+    hass: HomeAssistant, mock_tv: MagicMock
+) -> None:
+    """A Frame in Art Mode lands on Home when Samstream closes: press power."""
+    _frame(hass, mock_tv)
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    art = SimpleNamespace(
+        art_mode=True, content_input="webapp", app_id="art", input_source=None
+    )
+    mock_tv.app_status = AsyncMock(return_value=SimpleNamespace(visible=True))
+    with (
+        patch(SLEEP, AsyncMock()),
+        patch.object(coordinator, "ocf_state", return_value=art),
+    ):
+        await play(hass)
+        # The TV is on Home once the app is gone, not in Art Mode.
+        home = SimpleNamespace(
+            art_mode=False, content_input="webapp", app_id="x", input_source=None
+        )
+        with patch.object(coordinator, "ocf_state", return_value=home):
+            await stop(hass)
+    mock_tv.power_off.assert_awaited_once_with(full=False)
