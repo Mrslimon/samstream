@@ -33,6 +33,7 @@ from custom_components.samstream.const import CONF_TV_SECRET, DOMAIN
 from custom_components.samstream.stream_relay import (
     _INPUT_OPTIONS,
     _NO_SOUND,
+    GRID_ERROR_TILE,
     _allowed,
     _copy_is_safe,
     _ffmpeg_input,
@@ -41,6 +42,7 @@ from custom_components.samstream.stream_relay import (
     camera_input_options,
     ffmpeg_args,
     grid_args,
+    grid_layout,
     grid_source,
     mjpeg_args,
     mse_codec,
@@ -1082,15 +1084,59 @@ async def test_diagnose_camera_still_refuses_a_misspelt_field(
 
 
 @pytest.mark.parametrize(
-    ("count", "layout"), [(2, "0_0|w0_0"), (4, "0_0|w0_0|0_h0|w0_h0")]
+    ("count", "portrait", "layout", "size"),
+    [
+        (2, False, "0_0|960_0", (1920, 540)),
+        (4, False, "0_0|960_0|0_540|960_540", (1920, 1080)),
+        (2, True, "0_0|0_960", (1080, 1920)),
+        (4, True, "0_0|540_0|0_960|540_960", (1080, 1920)),
+    ],
 )
-def test_grid_tiles_every_camera_into_one_encode(count: int, layout: str) -> None:
-
+def test_grid_tiles_every_camera_into_one_encode(
+    count: int, layout: str, size: tuple[int, int], *, portrait: bool
+) -> None:
     urls = [f"rtsp://cam{i}/s" for i in range(count)]
-    args = grid_args(grid_source([(url, []) for url in urls]))
+    args = grid_args(
+        grid_source([(url, [], "contain") for url in urls], portrait=portrait)
+    )
     assert [args[i + 1] for i, a in enumerate(args) if a == "-i"] == urls
     graph = args[args.index("-filter_complex") + 1]
     assert f"xstack=inputs={count}:layout={layout}" in graph
     assert args[args.index("-c:v") + 1] == "libx264"
-    assert "-an" not in args
     assert args.count("-rtsp_transport") == count
+    columns, rows, cell_w, cell_h = grid_layout(count, portrait=portrait)
+    assert (columns * cell_w, rows * cell_h) == size
+
+
+def test_grid_each_camera_has_its_own_fit_and_a_failed_one_shows_an_error() -> None:
+    source = grid_source(
+        [
+            ("rtsp://a/s", [], "contain"),
+            ("rtsp://b/s", [], "cover"),
+            (GRID_ERROR_TILE, [], "fill"),
+        ]
+    )
+    args = grid_args(source)
+    cells = args[args.index("-filter_complex") + 1].split(";")
+    assert "pad=" in cells[0]
+    assert "crop=" in cells[1]
+    assert "force_original_aspect_ratio" not in cells[2]
+    assert any(a.startswith("data:image/png;base64,") for a in args)
+
+
+def test_grid_sound_comes_from_the_one_chosen_camera() -> None:
+    tiles = [("rtsp://a/s", [], "contain"), ("rtsp://b/s", [], "contain")]
+    silent = grid_args(grid_source(tiles), audio=True)
+    assert "-c:a" not in silent
+    source = grid_source(tiles, audio_tile=1)
+    loud = grid_args(source, audio=True)
+    assert loud[loud.index("-c:a") - 2 : loud.index("-c:a")] == ["-map", "1:a:0?"]
+    assert "-c:a" not in grid_args(source, audio=False)
+
+
+def test_grid_sound_camera_follows_the_wall_clock() -> None:
+    tiles = [("rtsp://a/s", [], "contain"), ("rtsp://b/s", [], "contain")]
+    args = grid_args(grid_source(tiles, audio_tile=1), audio=True)
+    assert args.count("-use_wallclock_as_timestamps") == 1
+    assert args.index("-use_wallclock_as_timestamps") > args.index("rtsp://a/s")
+    assert "-use_wallclock_as_timestamps" not in grid_args(grid_source(tiles))

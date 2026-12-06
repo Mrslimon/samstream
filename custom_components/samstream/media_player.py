@@ -882,7 +882,10 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
     async def async_play_grid(  # noqa: PLR0913
         self,
         *,
-        cameras: list[str],
+        cameras: list[str | dict[str, str]],
+        fit: str = "contain",
+        orientation: str = "landscape",
+        audio_camera: str | None = None,
         label: str | None = None,
         message: str | None = None,
         duration: float | None = None,
@@ -894,18 +897,35 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         Home Assistant's ffmpeg decodes every camera, fits each in its cell and
         sends the TV one stream, so the TV decodes a single video however many
         cameras there are. Always full screen and without sound.
+
+        Each camera is an entity id or `{camera, fit}`; `fit` (`contain`, `cover`,
+        `fill`) is how its picture fills its cell, and the top-level `fit` is the
+        default for those that do not say. `orientation` `portrait` is for a TV
+        mounted on its side: the grid is turned to fill it. Only one camera's
+        sound can be heard: `audio_camera` names it (silent when left out).
         """
         started = time.monotonic()
-        if not GRID_MIN <= len(cameras) <= GRID_MAX or len(set(cameras)) != len(
-            cameras
-        ):
+        wanted = [
+            (item, fit)
+            if isinstance(item, str)
+            else (item["camera"], item.get("fit", fit))
+            for item in cameras
+        ]
+        ids = [camera for camera, _fit in wanted]
+        if audio_camera is not None and audio_camera not in ids:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="grid_audio_camera",
+                translation_placeholders={"camera": audio_camera},
+            )
+        if not GRID_MIN <= len(ids) <= GRID_MAX or len(set(ids)) != len(ids):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="grid_cameras",
                 translation_placeholders={"min": str(GRID_MIN), "max": str(GRID_MAX)},
             )
-        tiles: list[tuple[str, list[str]]] = []
-        for camera in cameras:
+        tiles: list[tuple[str, list[str], str]] = []
+        for camera, tile_fit in wanted:
             with self._timed(f"{camera} stream source"):
                 source = await async_get_stream_source(self.hass, camera)
             if not source:
@@ -914,10 +934,18 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                     translation_key="camera_no_stream",
                     translation_placeholders={"camera": camera},
                 )
-            tiles.append((source, camera_input_options(self.hass, camera)))
+            tiles.append((source, camera_input_options(self.hass, camera), tile_fit))
         entry = self.coordinator.config_entry
         ensure_tv_secret(self.hass, entry)
-        name = await async_publish_stream(self.hass, entry, grid_source(tiles))
+        name = await async_publish_stream(
+            self.hass,
+            entry,
+            grid_source(
+                tiles,
+                portrait=orientation == "portrait",
+                audio_tile=None if audio_camera is None else ids.index(audio_camera),
+            ),
+        )
         stream_url = tv_stream_url(self.hass, entry, name)
         options = entry.options
         await self._async_take_over(

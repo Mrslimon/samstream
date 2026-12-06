@@ -571,6 +571,9 @@
     "install_in_progress": {
       "message": "The Samstream app is already being installed on this TV."
     },
+    "grid_audio_camera": {
+      "message": "{camera} is not one of the cameras in the grid."
+    },
     "grid_cameras": {
       "message": "A grid needs {min} to {max} different cameras."
     },
@@ -706,6 +709,18 @@
         "cameras": {
           "name": "Cameras",
           "description": "Two to four camera entities, shown left to right, top to bottom."
+        },
+        "fit": {
+          "name": "Picture fit",
+          "description": "How a camera's picture fills its cell: fit (whole picture), fill (crop) or stretch. To set one camera differently, write it as camera and fit in YAML."
+        },
+        "audio_camera": {
+          "name": "Camera with sound",
+          "description": "The one camera whose sound you hear; it must be one of the cameras above. Leave empty for no sound. The Camera sound setting still applies."
+        },
+        "orientation": {
+          "name": "TV orientation",
+          "description": "Landscape for a normal TV. Portrait for a TV mounted on its side: the grid is turned to fill the tall picture."
         },
         "label": {
           "name": "Label",

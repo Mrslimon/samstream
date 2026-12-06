@@ -196,8 +196,23 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         entity_domain=MEDIA_PLAYER_DOMAIN,
         schema={
             vol.Required("cameras"): vol.All(
-                cv.ensure_list, [cv.entity_id], vol.Length(min=2, max=4)
+                cv.ensure_list,
+                [
+                    vol.Any(
+                        cv.entity_id,
+                        {
+                            vol.Required("camera"): cv.entity_id,
+                            vol.Optional("fit"): vol.In(CORNER_FITS),
+                        },
+                    )
+                ],
+                vol.Length(min=2, max=4),
             ),
+            vol.Optional("fit", default="contain"): vol.In(CORNER_FITS),
+            vol.Optional("orientation", default="landscape"): vol.In(
+                ["landscape", "portrait"]
+            ),
+            vol.Optional("audio_camera"): cv.entity_id,
             vol.Optional("label"): cv.string,
             vol.Optional("message"): cv.string,
             vol.Optional("duration"): vol.All(

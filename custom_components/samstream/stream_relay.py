@@ -34,6 +34,7 @@ upstream connection across every viewer.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import hashlib
 import json
@@ -41,6 +42,7 @@ import logging
 import re
 import secrets
 import time
+import zlib
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
@@ -131,9 +133,13 @@ _TOKEN_IN_QUERY = re.compile(
 )
 
 
+# The grid's "camera error" picture travels as a data: address; keep it out of logs.
+_DATA_URI = re.compile(r"(?:data:[\w/+.-]+;base64,)?[A-Za-z0-9+/=]{200,}")
+
+
 def _redact(source: str) -> str:
     """Hide credentials before a source can reach a log line or error message."""
-    hidden = _CREDENTIALS_IN_URL.sub("//***@", source)
+    hidden = _CREDENTIALS_IN_URL.sub("//***@", _DATA_URI.sub("data:...", source))
     return _TOKEN_IN_QUERY.sub(r"\1=***", hidden)
 
 
@@ -790,61 +796,208 @@ def transcode_args(source: str, *, audio: bool = False) -> list[str]:
 
 
 # Several cameras in one picture (the `play_grid` action). The "source" of such a
-# stream is this prefix and a JSON list of {"url", "options"}, one per tile: it
-# goes through the same publish/serve path as a single camera, but ffmpeg
-# decodes every camera, tiles them and re-encodes the one result.
+# stream is this prefix and JSON ({"portrait", "tiles": [{"url", "options", "fit"}]}).
+# It goes through the same publish/serve path as a single camera, but ffmpeg decodes
+# every camera, tiles them and re-encodes the one result.
 GRID_PREFIX = "samstream-grid:"
-GRID_TILE = (960, 540)
 GRID_MIN, GRID_MAX = 2, 4
+# A landscape picture is 1920x1080 (two cameras sit side by side in 1920x540); a TV
+# mounted on its side gets 1080x1920 with the grid turned the same way.
+_GRID_LONG, _GRID_SHORT = 1920, 1080
+_GRID_COLUMNS = {2: 2, 3: 2, 4: 2}
 _GRID_FPS = 10
-# Top-left corner of each tile in a two-column grid, as xstack layout terms.
-_GRID_CELLS = ["0_0", "w0_0", "0_h0", "w0_h0"]
 
 
-def grid_source(tiles: list[tuple[str, list[str]]]) -> str:
-    """Return the stream source for a grid of (camera source, input options)."""
+def grid_layout(count: int, *, portrait: bool = False) -> tuple[int, int, int, int]:
+    """Return (columns, rows, cell width, cell height) for `count` cameras."""
+    columns = _GRID_COLUMNS[count]
+    rows = -(-count // columns)
+    if portrait:
+        columns, rows = rows, columns
+        return columns, rows, _GRID_SHORT // columns, _GRID_LONG // rows
+    height = _GRID_SHORT // (rows if count > GRID_MIN else 2)
+    return columns, rows, _GRID_LONG // columns, height
+
+
+# A tile whose camera does not open shows a picture saying so instead of this url.
+GRID_ERROR_TILE = "samstream-camera-error"
+_GRID_PROBE_SECONDS = 8.0
+# Cameras that did not open, by source, and until when to show the error picture
+# without trying them again.
+_GRID_BAD_SECONDS = 120.0
+_GRID_BAD: dict[str, float] = {}
+# 5x7 letters of "CAMERA ERROR": the server's ffmpeg has no font to draw text with.
+_ERROR_GLYPHS = {
+    "C": ("01110", "10001", "10000", "10000", "10000", "10001", "01110"),
+    "A": ("01110", "10001", "10001", "11111", "10001", "10001", "10001"),
+    "M": ("10001", "11011", "10101", "10101", "10001", "10001", "10001"),
+    "E": ("11111", "10000", "10000", "11110", "10000", "10000", "11111"),
+    "R": ("11110", "10001", "10001", "11110", "10100", "10010", "10001"),
+    "O": ("01110", "10001", "10001", "10001", "10001", "10001", "01110"),
+    " ": ("00000",) * 7,
+}
+_ERROR_TEXT = "CAMERA ERROR"
+_GLYPH_WIDTH = 5
+_error_uris: dict[tuple[int, int], str] = {}
+
+
+def _error_picture_uri(size: tuple[int, int]) -> str:
+    """Return a `data:` address for the tile shown in place of a failed camera."""
+    if size in _error_uris:
+        return _error_uris[size]
+    width, height = size
+    scale = max(1, (width - 20) // (len(_ERROR_TEXT) * 6 - 1))
+    text_w, text_h = len(_ERROR_TEXT) * 6 * scale - scale, 7 * scale
+    left, top = (width - text_w) // 2, (height - text_h) // 2
+    background, white = bytes((48, 16, 16)), bytes((255, 255, 255))
+    rows = bytearray()
+    for y in range(height):
+        rows.append(0)  # PNG filter: none
+        for x in range(width):
+            pixel = background
+            if left <= x < left + text_w and top <= y < top + text_h:
+                column, line = (x - left) // scale, (y - top) // scale
+                glyph = _ERROR_GLYPHS[_ERROR_TEXT[column // 6]]
+                if column % 6 < _GLYPH_WIDTH and glyph[line][column % 6] == "1":
+                    pixel = white
+            rows += pixel
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return (
+            len(data).to_bytes(4, "big")
+            + body
+            + (zlib.crc32(body) & 0xFFFFFFFF).to_bytes(4, "big")
+        )
+
+    header = (
+        width.to_bytes(4, "big") + height.to_bytes(4, "big") + bytes((8, 2, 0, 0, 0))
+    )
+    png = (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(bytes(rows), 9))
+        + chunk(b"IEND", b"")
+    )
+    uri = "data:image/png;base64," + base64.b64encode(png).decode()
+    _error_uris[size] = uri
+    return uri
+
+
+def grid_source(
+    tiles: list[tuple[str, list[str], str]],
+    *,
+    portrait: bool = False,
+    audio_tile: int | None = None,
+) -> str:
+    """Return the stream source for a grid of (camera source, input options, fit).
+
+    `fit` is how that camera's picture fills its cell: `contain` (whole picture,
+    black bars), `cover` (fills the cell, crops the overflow) or `fill`
+    (stretched). `portrait` is for a TV mounted on its side. `audio_tile` is the
+    one camera whose sound goes to the TV (the others are silent).
+    """
     return GRID_PREFIX + json.dumps(
-        [{"url": url, "options": options} for url, options in tiles]
+        {
+            "portrait": portrait,
+            "audio": audio_tile,
+            "tiles": [
+                {"url": url, "options": options, "fit": fit}
+                for url, options, fit in tiles
+            ],
+        }
+    )
+
+
+def _grid_spec(source: str) -> tuple[bool, int | None, list[dict[str, Any]]]:
+    spec = json.loads(source[len(GRID_PREFIX) :])
+    return bool(spec.get("portrait")), spec.get("audio"), spec["tiles"]
+
+
+def grid_has_sound(source: str) -> bool:
+    """Tell whether `source` is a grid with one camera's sound chosen."""
+    return source.startswith(GRID_PREFIX) and _grid_spec(source)[1] is not None
+
+
+def _grid_shape(fit: str, size: tuple[int, int]) -> str:
+    width, height = size
+    if fit == "fill":
+        return f"scale={width}:{height}"
+    if fit == "cover":
+        return (
+            f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"crop={width}:{height}"
+        )
+    return (
+        f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
     )
 
 
 def grid_args(source: str, *, audio: bool = False) -> list[str]:
-    """Tile the cameras of a grid source into one H.264 picture (no sound).
+    """Tile the cameras of a grid source into one H.264 picture.
 
-    Each picture is fitted in its 960x540 cell (never stretched, black bars),
-    at 10 frames a second to keep the load down. Two cameras sit side by side,
-    three or four make 2x2 (a missing fourth is black).
+    With `audio`, the chosen camera's sound comes along as AAC (no other does).
+
+    Each picture is fitted in its 960x540 cell, at 10 frames a second to keep the
+    load down. Two cameras sit side by side, then 2x2, 3x2, 3x3 and 4x3 (cells
+    left over are black).
     """
-    tiles = json.loads(source[len(GRID_PREFIX) :])
-    width, height = GRID_TILE
+    portrait, sound, tiles = _grid_spec(source)
+    sound = sound if audio else None
+    count = len(tiles)
+    columns, _rows, cell_w, cell_h = grid_layout(count, portrait=portrait)
+    fps = _GRID_FPS
     inputs: list[str] = []
     cells: list[str] = []
     for index, tile in enumerate(tiles):
         url = tile["url"]
-        inputs += [
-            "-probesize",
-            "500000",
-            "-analyzeduration",
-            "1000000",
-            *_rtsp_args(url),
-            *tile.get("options", []),
-            "-i",
-            url,
-        ]
+        if url == GRID_ERROR_TILE:
+            inputs += [
+                "-loop",
+                "1",
+                "-framerate",
+                str(fps),
+                "-i",
+                _error_picture_uri((cell_w, cell_h)),
+            ]
+        else:
+            inputs += [
+                "-probesize",
+                "500000",
+                "-analyzeduration",
+                "1000000",
+                *_rtsp_args(url),
+                *tile.get("options", []),
+                # A camera's picture and sound can carry unrelated clocks (a DVR's
+                # sound started hours after its picture): both follow the wall
+                # clock instead, or the muxer waits for sound that never lines up.
+                *(
+                    ["-use_wallclock_as_timestamps", "1"]
+                    if index == sound
+                    and "-use_wallclock_as_timestamps" not in tile.get("options", [])
+                    else []
+                ),
+                "-i",
+                url,
+            ]
         cells.append(
-            f"[{index}:v:0]fps={_GRID_FPS},scale={width}:{height}"
-            ":force_original_aspect_ratio=decrease,"
-            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1[v{index}]"
+            f"[{index}:v:0]fps={fps},"
+            f"{_grid_shape(tile.get('fit', 'contain'), (cell_w, cell_h))},"
+            f"setsar=1[v{index}]"
         )
-    count = len(tiles)
-    layout = "|".join(_GRID_CELLS[:count])
+    layout = "|".join(
+        f"{index % columns * cell_w}_{index // columns * cell_h}"
+        for index in range(count)
+    )
     stacked = "".join(f"[v{index}]" for index in range(count))
+    restart = ",setpts=PTS-STARTPTS" if sound is not None else ""
     graph = ";".join(
         [
             *cells,
             (
                 f"{stacked}xstack=inputs={count}:layout={layout}:fill=black,"
-                "format=yuv420p[out]"
+                f"format=yuv420p{restart}[out]"
             ),
         ]
     )
@@ -859,6 +1012,22 @@ def grid_args(source: str, *, audio: bool = False) -> list[str]:
         graph,
         "-map",
         "[out]",
+        *(
+            [
+                "-map",
+                f"{sound}:a:0?",  # "?": a camera without sound is not an error
+                "-c:a",
+                "aac",
+                "-ar",
+                "48000",
+                "-b:a",
+                "96k",
+                "-af",
+                "asetpts=PTS-STARTPTS",
+            ]
+            if sound is not None
+            else []
+        ),
         "-c:v",
         "libx264",
         "-profile:v",
@@ -870,7 +1039,7 @@ def grid_args(source: str, *, audio: bool = False) -> list[str]:
         "-tune",
         "zerolatency",
         "-g",
-        str(_GRID_FPS * 2),
+        str(fps * 2),
         "-f",
         "mp4",
         "-movflags",
@@ -879,6 +1048,102 @@ def grid_args(source: str, *, audio: bool = False) -> list[str]:
         "100000",
         "pipe:1",
     ]
+
+
+async def _camera_opens(url: str, options: list[str]) -> bool:
+    """Tell whether ffmpeg can read one picture from `url` (a grid tile's camera)."""
+    process = await _start_ffmpeg(
+        [
+            _FFMPEG,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            *_rtsp_args(url),
+            *options,
+            "-i",
+            url,
+            "-map",
+            "0:v:0",
+            "-frames:v",
+            "1",
+            "-f",
+            "null",
+            "-",
+        ]
+    )
+    try:
+        async with asyncio.timeout(_GRID_PROBE_SECONDS):
+            return await process.wait() == 0
+    except TimeoutError:
+        return False
+    finally:
+        await _kill(process)
+
+
+def _grid_with_errors(
+    tiles: list[dict[str, Any]],
+    working: list[bool],
+    *,
+    portrait: bool,
+    sound: int | None,
+) -> str:
+    """Return the grid with the error picture where `working` is False."""
+    shown = [
+        tile if ok else {"url": GRID_ERROR_TILE, "options": [], "fit": "fill"}
+        for tile, ok in zip(tiles, working, strict=True)
+    ]
+    return GRID_PREFIX + json.dumps(
+        {"portrait": portrait, "audio": sound, "tiles": shown}
+    )
+
+
+async def _open_grid(
+    source: str, *, audio: bool
+) -> tuple[asyncio.subprocess.Process, bytes, str]:
+    """Open a grid; if it will not start, show "camera error" for cameras that fail.
+
+    One camera that does not open stops ffmpeg for all of them, so after a failed
+    start every camera is tried alone, and the ones that do not open are replaced
+    by the error picture (and are not tried again for a couple of minutes, as a
+    grid is often shown again right away). Without a working camera there is
+    nothing to show.
+    """
+    portrait, sound, tiles = _grid_spec(source)
+    now = time.monotonic()
+    known_bad = [_GRID_BAD.get(tile["url"], 0.0) > now for tile in tiles]
+    if any(known_bad) and not all(known_bad):
+        source = _grid_with_errors(
+            tiles, [not bad for bad in known_bad], portrait=portrait, sound=sound
+        )
+    try:
+        return await _open_stream(source, audio=audio)
+    except ValueError, EOFError, ConnectionError:
+        portrait, sound, tiles = _grid_spec(source)
+        results = await asyncio.gather(
+            *(
+                _camera_opens(tile["url"], tile.get("options", []))
+                if tile["url"] != GRID_ERROR_TILE
+                else asyncio.sleep(0, result=False)
+                for tile in tiles
+            )
+        )
+        for tile, ok in zip(tiles, results, strict=True):
+            if tile["url"] == GRID_ERROR_TILE:
+                continue
+            if ok:
+                _GRID_BAD.pop(tile["url"], None)
+            else:
+                _GRID_BAD[tile["url"]] = time.monotonic() + _GRID_BAD_SECONDS
+        if all(results) or not any(results):
+            raise
+        _LOGGER.debug(
+            "grid: camera(s) %s did not open, showing the error picture",
+            [index + 1 for index, ok in enumerate(results) if not ok],
+        )
+        return await _open_stream(
+            _grid_with_errors(tiles, results, portrait=portrait, sound=sound),
+            audio=audio,
+        )
 
 
 _STDERR_TAIL = 2000
@@ -992,6 +1257,12 @@ async def _open_stream(
         started = True
     finally:
         if not started:
+            await asyncio.sleep(0)  # let the error reader see ffmpeg's last words
+            _LOGGER.debug(
+                "TV stream from %s did not open (ffmpeg said: %s)",
+                _redact(source),
+                _redact(_ffmpeg_said(process)) or "nothing",
+            )
             await _kill(process)
     return process, init, codec
 
@@ -1012,6 +1283,8 @@ async def _open_playable(
     """Open a stream the TV can decode, transcoding the video if it must be."""
     # A grid is always our own encode, at a level the TV takes.
     transcoding = source in _NEEDS_TRANSCODE or source.startswith(GRID_PREFIX)
+    if source.startswith(GRID_PREFIX):
+        return await _open_grid(source, audio=audio)
     process, init, codec = await _open_stream(source, audio=audio)
     if not transcoding and not _copy_is_safe(codec, init):
         _LOGGER.debug(
@@ -1055,7 +1328,9 @@ async def _open_with_sound(
 
     The returned init segment includes the first fragments already read.
     """
-    async with asyncio.timeout(_AUDIO_START_TIMEOUT):  # one limit for it all
+    # One limit for it all; a grid may first have to find the cameras that fail.
+    limit = _AUDIO_START_TIMEOUT * (3 if source.startswith(GRID_PREFIX) else 1)
+    async with asyncio.timeout(limit):
         process, init, codec = await _open_playable(source, audio=True)
         if b"mp4a" not in init or process.stdout is None:
             return process, init, codec  # This camera has no sound track.
@@ -1075,7 +1350,13 @@ async def _serve(
     try:
         opened, failed = None, False
         now = asyncio.get_running_loop().time()
-        if audio and now >= _NO_SOUND.get(source, 0.0):
+        # A grid without a chosen camera has no sound: do not wait for a track
+        # that will not come.
+        if (
+            audio
+            and (not source.startswith(GRID_PREFIX) or grid_has_sound(source))
+            and now >= _NO_SOUND.get(source, 0.0)
+        ):
             try:
                 opened = await _open_with_sound(source)
             except (ValueError, EOFError, ConnectionError, TimeoutError) as err:

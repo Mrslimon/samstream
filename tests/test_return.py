@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import voluptuous as vol
 from aiosamstream import SAMSTREAM_APP_ID, AppStatus, SamstreamConnectionError
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -21,6 +20,7 @@ from custom_components.samstream.tv_session import (
     signal_closed,
     signal_playing,
 )
+from custom_components.samstream.validation import vol
 
 from .conftest import YOUTUBE
 
@@ -580,4 +580,18 @@ async def test_grid_needs_two_to_four_different_cameras(
     with pytest.raises((vol.Invalid, HomeAssistantError)):
         await hass.services.async_call(
             DOMAIN, "play_grid", {"entity_id": TV, "cameras": cameras}, blocking=True
+        )
+
+
+async def test_grid_sound_camera_must_be_in_the_grid(hass: HomeAssistant) -> None:
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            DOMAIN,
+            "play_grid",
+            {
+                "entity_id": TV,
+                "cameras": ["camera.gate", "camera.yard"],
+                "audio_camera": "camera.porch",
+            },
+            blocking=True,
         )

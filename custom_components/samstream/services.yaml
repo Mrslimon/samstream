@@ -183,10 +183,31 @@ play_grid:
   fields:
     cameras:
       required: true
+      example: "camera.front_door"
       selector:
         entity:
           domain: camera
           multiple: true
+    fit:
+      default: contain
+      selector:
+        select:
+          translation_key: corner_fit
+          options:
+            - contain
+            - cover
+            - fill
+    audio_camera:
+      selector:
+        entity:
+          domain: camera
+    orientation:
+      default: landscape
+      selector:
+        select:
+          options:
+            - landscape
+            - portrait
     label:
       example: "Outside"
       selector:
