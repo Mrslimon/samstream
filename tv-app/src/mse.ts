@@ -6,12 +6,16 @@ const VIDEO_CODECS = ["avc1.640029", "avc1.64002A", "avc1.640033", "hvc1.1.6.L15
 const AUDIO_CODECS = ["mp4a.40.2", "mp4a.40.5", "flac", "opus"];
 const STATS_INTERVAL_MS = 2_000;
 const STATS_REPORTS = 10;
+// After the first reports, one a minute: shows in a log whether a long stream stays small.
+const SLOW_STATS_EVERY = 30;
 
 // Live edge control: jump forward when we fall behind, drop played data to bound memory.
 const MAX_LAG_SECONDS = 1;
 const LIVE_EDGE_OFFSET = 0.2;
 const KEEP_BACK_SECONDS = 5;
 const TRIM_AFTER_SECONDS = 15;
+// A full buffer: how much played video still stays while making room.
+const FULL_KEEP_BACK_SECONDS = 1;
 
 export function supportedCodecs(
   isTypeSupported: (type: string) => boolean,
@@ -144,24 +148,22 @@ export class MsePlayer implements StreamPlayer {
 
   /** Spike diagnostics: is data arriving, is it buffered, is the clock moving? */
   private startStats(): void {
-    let reports = 0;
+    let ticks = 0;
     this.statsTimer = setInterval(() => {
+      if (++ticks > STATS_REPORTS && ticks % SLOW_STATS_EVERY !== 0) return;
       const v = this.video;
       // Frames the TV decoded and showed (0 with a black screen means it decodes none).
       const quality = (
         v as { getVideoPlaybackQuality?: () => VideoPlaybackQuality }
       ).getVideoPlaybackQuality?.();
       this.callbacks.onStatus(
-        `rx ${(this.bytes / 1024).toFixed(0)} KB, queue ${this.queue.length}, ` +
+        `${ticks > STATS_REPORTS ? "still playing: " : ""}rx ${(this.bytes / 1024).toFixed(0)} KB, queue ${this.queue.length}, ` +
           `buffered ${describeRanges(v.buffered)}, t=${v.currentTime.toFixed(1)}, ` +
           `ready=${v.readyState}, paused=${v.paused}, ` +
           `size ${v.videoWidth}x${v.videoHeight}, ` +
           `frames ${quality?.totalVideoFrames ?? "?"} ` +
           `dropped ${quality?.droppedVideoFrames ?? "?"}, ${this.mime}`,
       );
-      if (++reports >= STATS_REPORTS) {
-        clearInterval(this.statsTimer);
-      }
     }, STATS_INTERVAL_MS);
   }
 
@@ -219,9 +221,35 @@ export class MsePlayer implements StreamPlayer {
       try {
         buffer.appendBuffer(next);
       } catch (error) {
-        this.fail(`appendBuffer: ${String(error)}`);
+        if ((error as { name?: string }).name === "QuotaExceededError") {
+          this.queue.unshift(next);
+          this.makeRoom(buffer);
+        } else {
+          this.fail(`appendBuffer: ${String(error)}`);
+        }
       }
     }
+  }
+
+  /** Drop what has played; the `updateend` that follows appends the waiting data. */
+  private makeRoom(buffer: SourceBuffer): void {
+    const ranges = this.video.buffered;
+    const until = this.video.currentTime - FULL_KEEP_BACK_SECONDS;
+    if (ranges.length > 0 && until > ranges.start(0)) {
+      this.callbacks.onStatus("buffer full, dropping played video");
+      buffer.remove(ranges.start(0), until);
+      return;
+    }
+    // Nothing to drop: end the stream instead of leaving a frozen picture.
+    const reason = "the video buffer is full";
+    this.buffer = undefined;
+    this.queue = [];
+    if (this.socket) {
+      this.socket.onmessage = null;
+      this.socket.onclose = null;
+    }
+    this.callbacks.onError(reason);
+    this.callbacks.onEnded?.(reason);
   }
 
   private onUpdateEnd(): void {
@@ -233,7 +261,9 @@ export class MsePlayer implements StreamPlayer {
       if (end - this.video.currentTime > MAX_LAG_SECONDS) {
         this.video.currentTime = end - LIVE_EDGE_OFFSET;
       }
-      if (this.queue.length === 0 && this.video.currentTime - start > TRIM_AFTER_SECONDS) {
+      // Also with data waiting: a stream of many small pieces (the grid) may never
+      // leave the queue empty, and the buffer would fill until it takes no more.
+      if (this.video.currentTime - start > TRIM_AFTER_SECONDS) {
         buffer.remove(start, this.video.currentTime - KEEP_BACK_SECONDS);
         return;
       }

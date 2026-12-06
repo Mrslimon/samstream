@@ -137,6 +137,10 @@ export class App {
         if (state.startsWith("rx ") && this.statNotes++ < STAT_NOTES) {
           this.onNote?.(state);
         }
+        // A long stream: the buffered span once a minute, and a full buffer.
+        if (state.startsWith("still playing: ") || state.startsWith("buffer full")) {
+          this.onNote?.(state);
+        }
       },
       onFirstFrame: (elapsed, info) => {
         const line =

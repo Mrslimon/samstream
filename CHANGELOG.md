@@ -2,6 +2,13 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.7b4 (2026-12-06, beta)
+
+### 🧱 A fix for a camera grid that freezes after a few minutes
+
+- **Fixed:** A `play_grid` picture could freeze after a few minutes, with `QuotaExceededError` from the TV in the debug log (#25). The TV app now drops video it has already played even while new data is waiting. If the TV's video buffer still fills up, it makes room and carries on. This is in the TV app (now 0.16.8), which updates by itself when the TV is on and Samstream is not on screen. The freeze did not happen on the test TV, so please report how it runs on yours. Thank you to [mbankovic](https://github.com/mbankovic) for the report and the log.
+- **New:** With debug logging on, a long stream now reports to the log once a minute.
+
 ## 0.4.7b3 (2026-12-06, beta)
 
 ### 📺 Several cameras on the TV, and Art Mode comes back
