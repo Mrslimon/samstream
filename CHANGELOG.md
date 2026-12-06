@@ -2,6 +2,11 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## Unreleased
+
+- **Fixed:** On a Frame that was in Art Mode, `play_stream` with `return_to_previous` ended on the Smart Hub instead of Art Mode (#27). Samstream now remembers Art Mode and presses the power key to go back to it, also when the viewer leaves with Back.
+- **New:** `samstream.play_grid` shows two to four cameras at once in one picture, full screen, without sound (#25). Home Assistant's ffmpeg tiles them, so the TV decodes a single video. Picking a camera with the remote is not part of it yet.
+
 ## 0.4.7b2 (2026-12-05, beta)
 
 ### 🛠️ Works again on Home Assistant 2026.6 and newer

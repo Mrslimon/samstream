@@ -789,6 +789,98 @@ def transcode_args(source: str, *, audio: bool = False) -> list[str]:
     ]
 
 
+# Several cameras in one picture (the `play_grid` action). The "source" of such a
+# stream is this prefix and a JSON list of {"url", "options"}, one per tile: it
+# goes through the same publish/serve path as a single camera, but ffmpeg
+# decodes every camera, tiles them and re-encodes the one result.
+GRID_PREFIX = "samstream-grid:"
+GRID_TILE = (960, 540)
+GRID_MIN, GRID_MAX = 2, 4
+_GRID_FPS = 10
+# Top-left corner of each tile in a two-column grid, as xstack layout terms.
+_GRID_CELLS = ["0_0", "w0_0", "0_h0", "w0_h0"]
+
+
+def grid_source(tiles: list[tuple[str, list[str]]]) -> str:
+    """Return the stream source for a grid of (camera source, input options)."""
+    return GRID_PREFIX + json.dumps(
+        [{"url": url, "options": options} for url, options in tiles]
+    )
+
+
+def grid_args(source: str, *, audio: bool = False) -> list[str]:
+    """Tile the cameras of a grid source into one H.264 picture (no sound).
+
+    Each picture is fitted in its 960x540 cell (never stretched, black bars),
+    at 10 frames a second to keep the load down. Two cameras sit side by side,
+    three or four make 2x2 (a missing fourth is black).
+    """
+    tiles = json.loads(source[len(GRID_PREFIX) :])
+    width, height = GRID_TILE
+    inputs: list[str] = []
+    cells: list[str] = []
+    for index, tile in enumerate(tiles):
+        url = tile["url"]
+        inputs += [
+            "-probesize",
+            "500000",
+            "-analyzeduration",
+            "1000000",
+            *_rtsp_args(url),
+            *tile.get("options", []),
+            "-i",
+            url,
+        ]
+        cells.append(
+            f"[{index}:v:0]fps={_GRID_FPS},scale={width}:{height}"
+            ":force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1[v{index}]"
+        )
+    count = len(tiles)
+    layout = "|".join(_GRID_CELLS[:count])
+    stacked = "".join(f"[v{index}]" for index in range(count))
+    graph = ";".join(
+        [
+            *cells,
+            (
+                f"{stacked}xstack=inputs={count}:layout={layout}:fill=black,"
+                "format=yuv420p[out]"
+            ),
+        ]
+    )
+    return [
+        _FFMPEG,
+        "-hide_banner",
+        "-loglevel",
+        "level+info",
+        "-nostats",
+        *inputs,
+        "-filter_complex",
+        graph,
+        "-map",
+        "[out]",
+        "-c:v",
+        "libx264",
+        "-profile:v",
+        "high",
+        "-level:v",
+        _TRANSCODE_LEVEL,
+        "-preset",
+        "ultrafast",
+        "-tune",
+        "zerolatency",
+        "-g",
+        str(_GRID_FPS * 2),
+        "-f",
+        "mp4",
+        "-movflags",
+        "empty_moov+default_base_moof+frag_keyframe",
+        "-frag_duration",
+        "100000",
+        "pipe:1",
+    ]
+
+
 _STDERR_TAIL = 2000
 _STDERR_HEAD = 3000
 _SIZE_FIELD = 4  # the length that starts every MP4 box
@@ -877,7 +969,10 @@ async def _open_stream(
     source: str, *, audio: bool
 ) -> tuple[asyncio.subprocess.Process, bytes, str]:
     """Start ffmpeg and read up to the init segment; the process dies on failure."""
-    args = transcode_args if source in _NEEDS_TRANSCODE else ffmpeg_args
+    if source.startswith(GRID_PREFIX):
+        args = grid_args
+    else:
+        args = transcode_args if source in _NEEDS_TRANSCODE else ffmpeg_args
     process = await _start_ffmpeg(args(source, audio=audio))
     started = False
     try:
@@ -915,7 +1010,8 @@ async def _open_playable(
     source: str, *, audio: bool
 ) -> tuple[asyncio.subprocess.Process, bytes, str]:
     """Open a stream the TV can decode, transcoding the video if it must be."""
-    transcoding = source in _NEEDS_TRANSCODE
+    # A grid is always our own encode, at a level the TV takes.
+    transcoding = source in _NEEDS_TRANSCODE or source.startswith(GRID_PREFIX)
     process, init, codec = await _open_stream(source, audio=audio)
     if not transcoding and not _copy_is_safe(codec, init):
         _LOGGER.debug(

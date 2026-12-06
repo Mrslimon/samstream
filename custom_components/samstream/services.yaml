@@ -175,6 +175,43 @@ play_stream:
       selector:
         boolean:
 
+play_grid:
+  target:
+    entity:
+      integration: samstream
+      domain: media_player
+  fields:
+    cameras:
+      required: true
+      selector:
+        entity:
+          domain: camera
+          multiple: true
+    label:
+      example: "Outside"
+      selector:
+        text:
+    message:
+      selector:
+        text:
+          multiline: true
+    duration:
+      example: 60
+      selector:
+        number:
+          min: 1
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+    return_to_previous:
+      default: true
+      selector:
+        boolean:
+    hud:
+      default: true
+      selector:
+        boolean:
+
 show_message:
   target:
     entity:

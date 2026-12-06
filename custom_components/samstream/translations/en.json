@@ -571,6 +571,9 @@
     "install_in_progress": {
       "message": "The Samstream app is already being installed on this TV."
     },
+    "grid_cameras": {
+      "message": "A grid needs {min} to {max} different cameras."
+    },
     "camera_no_stream": {
       "message": "{camera} has no stream to play."
     },
@@ -689,6 +692,36 @@
         "hud": {
           "name": "Show controls",
           "description": "Turn off to show only the picture, without the LIVE badge, clock or remote hints, when the camera opens full screen. A key press on the remote brings them back. On by default."
+        }
+      }
+    },
+    "play_grid": {
+      "name": "Play several cameras on TV",
+      "description": "Shows two to four cameras at once, tiled in one picture, full screen in Samstream (turning the TV on first if needed). Home Assistant combines them, so the TV decodes one video. No sound.",
+      "fields": {
+        "cameras": {
+          "name": "Cameras",
+          "description": "Two to four camera entities, shown left to right, top to bottom."
+        },
+        "label": {
+          "name": "Label",
+          "description": "Name shown on the TV."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Text shown over the video."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Go back to what was on after this many seconds; leave empty to stay until Stop stream."
+        },
+        "return_to_previous": {
+          "name": "Return to previous",
+          "description": "When the grid ends, reopen the app that was playing and resume it (or turn the TV off again if it was off)."
+        },
+        "hud": {
+          "name": "Show controls",
+          "description": "Turn off to show only the picture, without the LIVE badge, clock or remote hints. A key press on the remote brings them back."
         }
       }
     },

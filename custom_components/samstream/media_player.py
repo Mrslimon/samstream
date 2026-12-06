@@ -91,9 +91,12 @@ from .notifier import (
     async_show_image,
 )
 from .stream_relay import (
+    GRID_MAX,
+    GRID_MIN,
     arm_corner_preview,
     async_publish_stream,
     camera_input_options,
+    grid_source,
     publish_corner_preview,
     revoke_corner_preview,
     tv_stream_url,
@@ -875,6 +878,67 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             started=started,
         )
         self._log_elapsed("play_stream done, full screen,", started)
+
+    async def async_play_grid(  # noqa: PLR0913
+        self,
+        *,
+        cameras: list[str],
+        label: str | None = None,
+        message: str | None = None,
+        duration: float | None = None,
+        return_to_previous: bool = True,
+        hud: bool = True,
+    ) -> None:
+        """Show two to four cameras at once, tiled in one picture (`play_grid`).
+
+        Home Assistant's ffmpeg decodes every camera, fits each in its cell and
+        sends the TV one stream, so the TV decodes a single video however many
+        cameras there are. Always full screen and without sound.
+        """
+        started = time.monotonic()
+        if not GRID_MIN <= len(cameras) <= GRID_MAX or len(set(cameras)) != len(
+            cameras
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="grid_cameras",
+                translation_placeholders={"min": str(GRID_MIN), "max": str(GRID_MAX)},
+            )
+        tiles: list[tuple[str, list[str]]] = []
+        for camera in cameras:
+            with self._timed(f"{camera} stream source"):
+                source = await async_get_stream_source(self.hass, camera)
+            if not source:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="camera_no_stream",
+                    translation_placeholders={"camera": camera},
+                )
+            tiles.append((source, camera_input_options(self.hass, camera)))
+        entry = self.coordinator.config_entry
+        ensure_tv_secret(self.hass, entry)
+        name = await async_publish_stream(self.hass, entry, grid_source(tiles))
+        stream_url = tv_stream_url(self.hass, entry, name)
+        options = entry.options
+        await self._async_take_over(
+            {
+                "action": "play",
+                "stream": {
+                    "label": label or "",
+                    "url": stream_url,
+                    "type": "mse",
+                    **({} if hud else {"hud": False}),
+                },
+                "message": message or "",
+                "text_position": options.get(CONF_TEXT_POSITION, DEFAULT_TEXT_POSITION),
+                "text_size": options.get(CONF_TEXT_SIZE, DEFAULT_TEXT_SIZE),
+            },
+            duration=duration,
+            return_to_previous=return_to_previous,
+            stream_url=stream_url,
+            started=started,
+        )
+        self._log_elapsed("play_grid done,", started)
 
     async def _async_something_playing(
         self, front: Callable[[], Awaitable[str | None]]

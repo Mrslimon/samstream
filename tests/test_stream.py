@@ -40,6 +40,8 @@ from custom_components.samstream.stream_relay import (
     async_publish_stream,
     camera_input_options,
     ffmpeg_args,
+    grid_args,
+    grid_source,
     mjpeg_args,
     mse_codec,
     stream_name,
@@ -1077,3 +1079,18 @@ async def test_diagnose_camera_still_refuses_a_misspelt_field(
             blocking=True,
             return_response=True,
         )
+
+
+@pytest.mark.parametrize(
+    ("count", "layout"), [(2, "0_0|w0_0"), (4, "0_0|w0_0|0_h0|w0_h0")]
+)
+def test_grid_tiles_every_camera_into_one_encode(count: int, layout: str) -> None:
+
+    urls = [f"rtsp://cam{i}/s" for i in range(count)]
+    args = grid_args(grid_source([(url, []) for url in urls]))
+    assert [args[i + 1] for i, a in enumerate(args) if a == "-i"] == urls
+    graph = args[args.index("-filter_complex") + 1]
+    assert f"xstack=inputs={count}:layout={layout}" in graph
+    assert args[args.index("-c:v") + 1] == "libx264"
+    assert "-an" not in args
+    assert args.count("-rtsp_transport") == count

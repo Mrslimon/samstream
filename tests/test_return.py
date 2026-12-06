@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import voluptuous as vol
 from aiosamstream import SAMSTREAM_APP_ID, AppStatus, SamstreamConnectionError
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -543,3 +544,40 @@ async def test_art_mode_comes_back_after_the_camera(
         with patch.object(coordinator, "ocf_state", return_value=home):
             await stop(hass)
     mock_tv.power_off.assert_awaited_once_with(full=False)
+
+
+async def test_grid_publishes_one_tiled_stream(
+    hass: HomeAssistant, watching_youtube: MagicMock
+) -> None:
+    """play_grid sends the TV one stream whose source holds every camera."""
+    published = AsyncMock(return_value="samstream_grid")
+    with patch(
+        "custom_components.samstream.media_player.async_publish_stream", published
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            "play_grid",
+            {"entity_id": TV, "cameras": ["camera.gate", "camera.yard"]},
+            blocking=True,
+        )
+    source = published.await_args.args[2]
+    assert source.startswith("samstream-grid:")
+    assert source.count(RTSP) == 2
+    watching_youtube.launch_app.assert_awaited_once_with(SAMSTREAM_APP_ID)
+
+
+@pytest.mark.parametrize(
+    "cameras",
+    [
+        ["camera.gate"],
+        ["camera.gate", "camera.gate"],
+        [f"camera.c{i}" for i in range(5)],
+    ],
+)
+async def test_grid_needs_two_to_four_different_cameras(
+    hass: HomeAssistant, cameras: list[str]
+) -> None:
+    with pytest.raises((vol.Invalid, HomeAssistantError)):
+        await hass.services.async_call(
+            DOMAIN, "play_grid", {"entity_id": TV, "cameras": cameras}, blocking=True
+        )

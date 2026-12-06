@@ -192,6 +192,25 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     service.async_register_platform_entity_service(
         hass,
         DOMAIN,
+        "play_grid",
+        entity_domain=MEDIA_PLAYER_DOMAIN,
+        schema={
+            vol.Required("cameras"): vol.All(
+                cv.ensure_list, [cv.entity_id], vol.Length(min=2, max=4)
+            ),
+            vol.Optional("label"): cv.string,
+            vol.Optional("message"): cv.string,
+            vol.Optional("duration"): vol.All(
+                vol.Coerce(float), vol.Range(min=1, max=86400)
+            ),
+            vol.Optional("return_to_previous", default=True): cv.boolean,
+            vol.Optional("hud"): cv.boolean,
+        },
+        func="async_play_grid",
+    )
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
         "show_message",
         entity_domain=MEDIA_PLAYER_DOMAIN,
         schema={
