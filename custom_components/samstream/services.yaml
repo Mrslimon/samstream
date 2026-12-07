@@ -162,6 +162,9 @@ play_stream:
             - contain
             - cover
             - fill
+    corner_in_art_mode:
+      selector:
+        boolean:
     fit:
       selector:
         select:

@@ -19,6 +19,7 @@ from .app_signing import async_load_signing
 from .const import (
     CONF_AUTHOR_P12,
     CONF_DISTRIBUTOR_P12,
+    CONF_IP_CONTROL_TOKEN,
     CONF_OCF_OWNER_PSK,
     CONF_OCF_TOKEN,
     CONF_TOKEN,
@@ -35,6 +36,7 @@ TO_REDACT = {
     CONF_DISTRIBUTOR_P12,
     CONF_OCF_TOKEN,
     CONF_OCF_OWNER_PSK,
+    CONF_IP_CONTROL_TOKEN,
     "mac",
     "password",
     "email",
@@ -121,6 +123,7 @@ async def async_get_config_entry_diagnostics(
                 "volume": state.volume,
                 "muted": state.muted,
                 "app_id": state.app_id,
+                "ip_control_input": state.ip_input,
                 "app_name": state.app_name,
                 "playback": asdict(state.playback) if state.playback else None,
                 "device_info": asdict(state.info) if state.info else None,

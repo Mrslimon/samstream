@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -339,3 +340,37 @@ async def test_full_screen_replaces_the_corner(
     await play(hass, corner=False)
     notifier["close"].assert_awaited_once()
     watching_youtube.launch_app.assert_awaited_once_with(SAMSTREAM_APP_ID)
+
+
+# A Frame showing art, as local control reports it.
+ART = SimpleNamespace(
+    art_mode=True, content_input="webapp", app_id="art", input_source=None
+)
+
+
+@pytest.mark.parametrize(
+    ("option", "field", "in_corner"),
+    [
+        (False, None, False),
+        (True, None, True),
+        (False, True, True),
+        (True, False, False),
+    ],
+)
+async def test_corner_over_art_mode(  # noqa: PLR0913, PLR0917 - fixtures and cases
+    hass: HomeAssistant,
+    mock_tv: MagicMock,
+    notifier: dict,
+    option: bool,  # noqa: FBT001
+    field: bool | None,  # noqa: FBT001
+    in_corner: bool,  # noqa: FBT001
+) -> None:
+    """A Frame showing art gets the corner only when asked to."""
+    set_options(hass, corner_in_art_mode=option)
+    await hass.async_block_till_done()
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    data = {} if field is None else {"corner_in_art_mode": field}
+    with patch.object(coordinator, "ocf_state", return_value=ART):
+        await play(hass, **data)
+    assert notifier["show"].await_count == int(in_corner)
+    assert mock_tv.launch_app.await_count == int(not in_corner)

@@ -3,6 +3,7 @@
 Usage: uv run python scripts/ha_dev.py {sync,install-lib,restart,logs,deploy,test}
 
 Settings come from .env.ha (gitignored):
+  SSH_PROXY (optional)      ProxyCommand to reach the server from outside the LAN
   HA_URL, HA_TOKEN          REST API + long-lived token (restart, wait for startup)
   SSH_TARGET, SSH_KEY       ssh login on the Docker host
   HA_CONTAINER              container name (default: homeassistant)
@@ -66,6 +67,7 @@ def ssh(
         key,
         "-o",
         "BatchMode=yes",
+        *(["-o", f"ProxyCommand={ENV['SSH_PROXY']}"] if ENV.get("SSH_PROXY") else []),
         ENV["SSH_TARGET"],
         remote_command,
     ]

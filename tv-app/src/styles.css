@@ -63,6 +63,11 @@ body {
 }
 
 /* While a stream plays the page must be transparent: AVPlay draws behind it. */
+/* Plain black while asking Home Assistant what to show. */
+body.booting {
+  background: #000;
+}
+
 body.playing {
   background: transparent;
 }

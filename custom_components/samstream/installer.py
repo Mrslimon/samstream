@@ -76,6 +76,8 @@ NOTIFIER_MIN_TIZEN = (4, 0)
 DEVICE_PROFILE_NAME = "device-profile.xml"
 # What vd_appinstall reports when the installed copy has another author.
 AUTHOR_MISMATCH = "Author certificate not match"
+# Also what a TV says when its clock is wrong, e.g. stuck in 1970 (#20).
+CERTIFICATE_REJECTED = "Invalid format of certificate in signature"
 
 
 def ha_lan_host(hass: HomeAssistant) -> str | None:
@@ -399,12 +401,17 @@ def _install_error(
     missing = (
         setup is not None and not setup.device_profile and needs_device_profile(tizen)
     )
-    placeholders = {"error": error}
+    key = "install_failed"
     if missing:
+        key = "device_profile_missing"
+    elif CERTIFICATE_REJECTED in error:
+        key = "certificate_rejected"
+    placeholders = {"error": error}
+    if key != "install_failed":
         placeholders["name"] = entry.title
     return HomeAssistantError(
         translation_domain=DOMAIN,
-        translation_key="device_profile_missing" if missing else "install_failed",
+        translation_key=key,
         translation_placeholders=placeholders,
     )
 

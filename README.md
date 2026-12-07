@@ -185,12 +185,17 @@ actions:
       corner_position: top_left    # top_left, top_right, bottom_left, bottom_right
       corner_size: medium          # small, medium, large (default)
       corner_fit: fill             # contain (default), cover (crop) or fill (stretch)
+      corner_in_art_mode: true     # a Frame showing art: stay in a corner over it
       duration: 30
 ```
 
 With the TV off, the camera opens full screen. So does the Home screen when local control can
 tell it apart; without it, the corner is used there too. If the TV refuses the corner box (an
 older TV app, say), the camera opens full screen instead.
+
+A Frame showing art also gets the camera full screen when local control can tell that it is in Art
+Mode. To keep the art and show the corner box over it, turn on **Corner camera over Art Mode**
+under **Configure → Cameras**, or set `corner_in_art_mode: true` in the action.
 
 For the full-screen camera, `fit: contain | cover | fill` sets the picture for that call only (a
 square doorbell on a 16:9 TV, say), and `hud: false` hides the LIVE badge, clock and remote hints
@@ -557,6 +562,16 @@ Everything is set up through the UI; there is no YAML configuration.
 | Playback | resume playback after a takeover; what "off" means on a Frame (fully off or Art Mode) |
 | Cameras | the cameras in the TV app; corner view on or off, corner, box size, how the picture fills it (fit, fill or stretch), time on screen; text position and size |
 
+### IP Control (optional)
+
+A second, direct line to the TV on your own network, for switching inputs.
+
+1. Turn the TV on (not in Art Mode).
+2. On the TV: **Settings → Connection → Network → Expert Settings → IP Remote**, turn it on.
+3. In Home Assistant: **Configure** → **IP Control** → **Pair now**, then select **Allow** on the TV.
+
+The **IP control** sensor is on while the TV answers this way. `select_source` then switches HDMI 1 to 4 and Live TV directly, and the player shows the current input. An input with nothing switched on is refused with a message. Where the TV does not accept it, Samstream falls back to what it did before. New in 0.4.7b5 and not yet widely tried: input switching was checked on a 2023 QN800C.
+
 ## Entities
 
 One device per TV. `has_entity_name` throughout, so names read as *TV name: entity name*.
@@ -759,6 +774,9 @@ Samsung's TVs set some hard limits. Samstream works around what it can; these re
   **Configure → App signing → Sign in with Samsung**. A certificate only covers the TVs it was
   issued for. On a 2017 or 2018 TV, if it still fails, attach the TV log from the Home Assistant
   log to an issue.
+- **"Invalid format of certificate in signature":** check the TV's date and time, and that the
+  TV can reach the internet. A DNS rule that blocks Samsung's time servers can leave the clock
+  in 1970. Then do the full Developer Mode restart (hold power until the logo) and install again.
 
 **Local control**
 

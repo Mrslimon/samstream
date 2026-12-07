@@ -52,6 +52,7 @@ from .const import (
     CORNER_SIZES,
     CORNERS,
     DOMAIN,
+    ISSUE_IP_CONTROL,
     ISSUE_OCF_RELEASE,
     MAX_CORNER_SECONDS,
     NOTIFICATION_IMAGE_POSITIONS,
@@ -182,6 +183,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             vol.Optional("corner_position"): vol.In(CORNERS),
             vol.Optional("corner_size"): vol.In(CORNER_SIZES),
             vol.Optional("corner_fit"): vol.In(CORNER_FITS),
+            vol.Optional("corner_in_art_mode"): cv.boolean,
             vol.Optional("fit"): vol.In(CORNER_FITS),
             vol.Optional("hud"): cv.boolean,
             # The former field: "off" means corner false, a corner its position.
@@ -536,6 +538,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: SamstreamConfigEntry) -
     best-effort: failures are logged and surfaced as a repair issue, not
     raised.
     """
+    ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_IP_CONTROL}_{entry.entry_id}")
     owner = entry.data.get(CONF_OCF_OWNER_PSK)
     if not owner:
         return

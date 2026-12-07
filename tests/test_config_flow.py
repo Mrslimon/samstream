@@ -94,6 +94,11 @@ async def _finish_pairing(hass: HomeAssistant, result: dict) -> dict:
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"set_up": False}
         )
+        step = result.get("step_id")
+    if result["type"] is FlowResultType.FORM and step == "ip_control_offer":
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"set_up_ip_control": False}
+        )
     return result
 
 

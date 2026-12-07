@@ -7,6 +7,11 @@ from typing import Any, Final
 DOMAIN: Final = "samstream"
 
 CONF_TOKEN: Final = "token"
+# IP Control ("IP Remote" on the TV): the option, and what pairing gave.
+CONF_IP_CONTROL: Final = "ip_control"
+CONF_IP_CONTROL_TOKEN: Final = "ip_control_token"
+CONF_IP_CONTROL_PORT: Final = "ip_control_port"
+ISSUE_IP_CONTROL: Final = "ip_control_pair"
 CONF_TV_SECRET: Final = "tv_secret"
 # The TV's DUID (read over sdb once, kept for certificates covering every TV).
 CONF_DUID: Final = "duid"
@@ -145,6 +150,7 @@ CONF_TV_CORNER: Final = "tv_corner"  # which corner
 CONF_CORNER_SIZE: Final = "corner_size"
 CONF_CORNER_FIT: Final = "corner_fit"
 CONF_CORNER_SECONDS: Final = "corner_seconds"
+CONF_CORNER_ART_MODE: Final = "corner_in_art_mode"
 CONF_TEXT_POSITION: Final = "text_position"
 CONF_TEXT_SIZE: Final = "text_size"
 DEFAULT_TV_CORNER: Final = "top_right"

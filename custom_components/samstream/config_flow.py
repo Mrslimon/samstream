@@ -20,6 +20,7 @@ from aiosamstream import (
     SamstreamTimeoutError,
     SamsungTV,
 )
+from aiosamstream.ipcontrol import IpControl, IpControlRefusedError
 from aiosamstream.ocf import (
     CloudDevice,
     OnboardBundle,
@@ -82,6 +83,7 @@ from .const import (
     CONF_CAMERA_SOUND,
     CONF_CAMERAS,
     CONF_CORNER,
+    CONF_CORNER_ART_MODE,
     CONF_CORNER_FIT,
     CONF_CORNER_SECONDS,
     CONF_CORNER_SIZE,
@@ -89,6 +91,9 @@ from .const import (
     CONF_EXTRA_APPS,
     CONF_FRAME_POWER,
     CONF_HDMI_NO_SPACE,
+    CONF_IP_CONTROL,
+    CONF_IP_CONTROL_PORT,
+    CONF_IP_CONTROL_TOKEN,
     CONF_LANGUAGE,
     CONF_OCF,
     CONF_OCF_DEVICE_UUID,
@@ -122,6 +127,7 @@ from .const import (
     DEFAULT_TV_CORNER,
     DOMAIN,
     FRAME_POWER_MODES,
+    ISSUE_IP_CONTROL,
     ISSUE_OCF_RELEASE,
     LANGUAGES,
     MAX_CONFIGURED_CAMERAS,
@@ -481,7 +487,106 @@ class _LocalControlSteps(ConfigEntryBaseFlow):
         )
 
 
-class SamstreamConfigFlow(_LocalControlSteps, ConfigFlow, domain=DOMAIN):
+class _IpControlSteps(ConfigEntryBaseFlow):
+    """Pair IP Control ("IP Remote"): the TV shows Allow, once.
+
+    Pairing only starts from a step the user chose: every try puts a new prompt
+    on the TV. Subclasses say which TV, where the token goes and what is next.
+    """
+
+    def _ipc_init(self) -> None:
+        self._ipc_task: asyncio.Task[tuple[str, int | None]] | None = None
+        self._ipc_error = ""
+        self._ipc_failed_shown = False
+        self._ipc_done_shown = False
+
+    def _ipc_host(self) -> str:
+        raise NotImplementedError
+
+    def _ipc_name(self) -> str:
+        raise NotImplementedError
+
+    def _ipc_store(self, token: str, port: int | None) -> None:
+        raise NotImplementedError
+
+    async def _ipc_next(self) -> ConfigFlowResult:
+        """Carry on, with or without a pairing."""
+        raise NotImplementedError
+
+    async def _async_ipc_pair(self) -> tuple[str, int | None]:
+        client = IpControl(self._ipc_host(), async_get_clientsession(self.hass))
+        return await client.pair(), client.port
+
+    async def async_step_ip_control_pair(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Wait while the TV shows the Allow prompt."""
+        if self._ipc_task is None:
+            self._ipc_failed_shown = self._ipc_done_shown = False
+            self._ipc_task = self.hass.async_create_task(
+                self._async_ipc_pair(), eager_start=False
+            )
+        if not self._ipc_task.done():
+            return self.async_show_progress(
+                step_id="ip_control_pair",
+                progress_action="ip_control_allow",
+                progress_task=self._ipc_task,
+                description_placeholders={"name": self._ipc_name()},
+            )
+        task, self._ipc_task = self._ipc_task, None
+        self._ipc_error = ""
+        try:
+            token, port = task.result()
+        except SamstreamTimeoutError:
+            self._ipc_error = "ip_control_timeout"
+        except SamstreamConnectionError:
+            self._ipc_error = "ip_control_unreachable"
+        except (SamstreamAuthError, IpControlRefusedError) as err:
+            _LOGGER.info("IP Control pairing with %s: %s", self._ipc_host(), err)
+            self._ipc_error = "ip_control_refused"
+        except Exception:
+            _LOGGER.exception("Unexpected error pairing IP Control")
+            self._ipc_error = "unknown"
+        if self._ipc_error:
+            return self.async_show_progress_done(next_step_id="ip_control_failed")
+        self._ipc_store(token, port)
+        return self.async_show_progress_done(next_step_id="ip_control_done")
+
+    async def async_step_ip_control_failed(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Say why, and offer another try or going on without it."""
+        # As in pair_failed: only a submit of this form counts.
+        if user_input is not None and self._ipc_failed_shown:
+            self._ipc_failed_shown = False
+            if user_input.get("retry"):
+                return await self.async_step_ip_control_pair()
+            return await self._ipc_next()
+        self._ipc_failed_shown = True
+        return self.async_show_form(
+            step_id="ip_control_failed",
+            data_schema=vol.Schema({vol.Required("retry", default=True): bool}),
+            errors={"base": self._ipc_error},
+            description_placeholders={"name": self._ipc_name()},
+        )
+
+    async def async_step_ip_control_done(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show that it worked."""
+        if user_input is not None and self._ipc_done_shown:
+            return await self._ipc_next()
+        self._ipc_done_shown = True
+        return self.async_show_form(
+            step_id="ip_control_done",
+            data_schema=vol.Schema({}),
+            description_placeholders={"name": self._ipc_name()},
+        )
+
+
+class SamstreamConfigFlow(
+    _LocalControlSteps, _IpControlSteps, ConfigFlow, domain=DOMAIN
+):
     """Handle a config flow for Samstream."""
 
     VERSION = 1
@@ -502,6 +607,8 @@ class SamstreamConfigFlow(_LocalControlSteps, ConfigFlow, domain=DOMAIN):
         self._retry_form_shown = False
         # Local control set up during first-time setup (see _LocalControlSteps).
         self._lc_init()
+        self._ipc_init()
+        self._ipc_data: dict[str, Any] = {}
         self._lc_data: dict[str, Any] = {}
         self._lc_enabled = False
         # Show "Samstream is set up" on the TV once the new entry can.
@@ -627,13 +734,42 @@ class SamstreamConfigFlow(_LocalControlSteps, ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             if user_input.get("set_up"):
                 return await self.async_step_local_control_connect()
-            return await self.async_step_finish()
+            return await self.async_step_ip_control_offer()
         return self.async_show_form(
             step_id="local_offer",
             data_schema=vol.Schema({vol.Required("set_up", default=True): bool}),
             description_placeholders={"name": self._tv_name},
             last_step=False,
         )
+
+    async def async_step_ip_control_offer(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Offer IP Control, with how to switch IP Remote on."""
+        if user_input is not None:
+            if user_input.get("set_up_ip_control"):
+                return await self.async_step_ip_control_pair()
+            return await self.async_step_finish()
+        return self.async_show_form(
+            step_id="ip_control_offer",
+            data_schema=vol.Schema(
+                {vol.Required("set_up_ip_control", default=True): bool}
+            ),
+            description_placeholders={"name": self._tv_name},
+            last_step=False,
+        )
+
+    def _ipc_host(self) -> str:
+        return self._host
+
+    def _ipc_name(self) -> str:
+        return self._tv_name
+
+    def _ipc_store(self, token: str, port: int | None) -> None:
+        self._ipc_data = {CONF_IP_CONTROL_TOKEN: token, CONF_IP_CONTROL_PORT: port}
+
+    async def _ipc_next(self) -> ConfigFlowResult:
+        return await self.async_step_finish()
 
     async def async_step_pair_failed(
         self, user_input: dict[str, Any] | None = None
@@ -676,6 +812,9 @@ class SamstreamConfigFlow(_LocalControlSteps, ConfigFlow, domain=DOMAIN):
             if self._lc_welcome:
                 data[CONF_OCF_WELCOME] = True
             self._lc_holding = False  # the new entry adopts the TV's connection
+        if self._ipc_data:
+            data |= self._ipc_data
+            options[CONF_IP_CONTROL] = True
         return self.async_create_entry(title=info.name, data=data, options=options)
 
     # Local control during first-time setup: no entry yet, the cloud holds the TV.
@@ -713,7 +852,7 @@ class SamstreamConfigFlow(_LocalControlSteps, ConfigFlow, domain=DOMAIN):
         """Paired: show the success screen, then add the TV with local control."""
         if user_input is not None and self._lc_done_shown:
             self._lc_enabled = self._lc_welcome = True
-            return await self.async_step_finish()
+            return await self.async_step_ip_control_offer()
         self._lc_done_shown = True
         return self.async_show_form(
             step_id="local_control_done",
@@ -726,7 +865,7 @@ class SamstreamConfigFlow(_LocalControlSteps, ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Add the TV now; keep local control on if the TV was onboarded."""
         self._lc_enabled = self._lc_onboarded
-        return await self.async_step_finish()
+        return await self.async_step_ip_control_offer()
 
     @callback
     def async_remove(self) -> None:
@@ -805,7 +944,7 @@ class SamstreamConfigFlow(_LocalControlSteps, ConfigFlow, domain=DOMAIN):
         return await self._client().pair()
 
 
-class SamstreamOptionsFlow(_LocalControlSteps, OptionsFlow):
+class SamstreamOptionsFlow(_LocalControlSteps, _IpControlSteps, OptionsFlow):
     """Network options and app signing."""
 
     def __init__(self) -> None:
@@ -820,6 +959,7 @@ class SamstreamOptionsFlow(_LocalControlSteps, OptionsFlow):
         self._ocf_token = ""
         self._reconnect_task: asyncio.Task[bool] | None = None
         self._lc_init()
+        self._ipc_init()
 
     @callback
     def async_remove(self) -> None:
@@ -841,6 +981,7 @@ class SamstreamOptionsFlow(_LocalControlSteps, OptionsFlow):
                 "network",
                 "voice_bridge",
                 "local_control",
+                "ip_control",
                 "app_signing",
             ],
         )
@@ -883,6 +1024,8 @@ class SamstreamOptionsFlow(_LocalControlSteps, OptionsFlow):
         sound = options.get(CONF_CAMERA_SOUND, True)
         schema[vol.Required(CONF_CAMERA_SOUND, default=sound)] = bool
         schema[vol.Required(CONF_CORNER, default=options.get(CONF_CORNER, True))] = bool
+        over_art = options.get(CONF_CORNER_ART_MODE, False)
+        schema[vol.Required(CONF_CORNER_ART_MODE, default=over_art)] = bool
         for key, choices, fallback in (
             (CONF_TV_CORNER, CORNERS, DEFAULT_TV_CORNER),
             (CONF_CORNER_SIZE, CORNER_SIZES, DEFAULT_CORNER_SIZE),
@@ -1059,6 +1202,57 @@ class SamstreamOptionsFlow(_LocalControlSteps, OptionsFlow):
             ),
             description_placeholders={"url": voice_webhook_url(self.hass, webhook_id)},
         )
+
+    async def async_step_ip_control(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """How to switch IP Remote on; pair, or turn IP Control off."""
+        menu = ["ip_control_pair"]
+        if self.config_entry.options.get(CONF_IP_CONTROL):
+            menu.append("ip_control_off")
+        return self.async_show_menu(
+            step_id="ip_control",
+            menu_options=menu,
+            description_placeholders={"name": self.config_entry.title},
+        )
+
+    async def async_step_ip_control_off(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Stop using IP Control and forget the token."""
+        entry = self.config_entry
+        data = dict(entry.data)
+        data.pop(CONF_IP_CONTROL_TOKEN, None)
+        data.pop(CONF_IP_CONTROL_PORT, None)
+        self.hass.config_entries.async_update_entry(entry, data=data)
+        ir.async_delete_issue(self.hass, DOMAIN, f"{ISSUE_IP_CONTROL}_{entry.entry_id}")
+        return self.async_create_entry(data={**entry.options, CONF_IP_CONTROL: False})
+
+    def _ipc_host(self) -> str:
+        return str(self.config_entry.data[CONF_HOST])
+
+    def _ipc_name(self) -> str:
+        return self.config_entry.title
+
+    def _ipc_store(self, token: str, port: int | None) -> None:
+        entry = self.config_entry
+        already_on = entry.options.get(CONF_IP_CONTROL)
+        self.hass.config_entries.async_update_entry(
+            entry,
+            data={
+                **entry.data,
+                CONF_IP_CONTROL_TOKEN: token,
+                CONF_IP_CONTROL_PORT: port,
+            },
+            options={**entry.options, CONF_IP_CONTROL: True},
+        )
+        ir.async_delete_issue(self.hass, DOMAIN, f"{ISSUE_IP_CONTROL}_{entry.entry_id}")
+        # A new token with the option already on changes no option: reload.
+        if already_on:
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+
+    async def _ipc_next(self) -> ConfigFlowResult:
+        return self.async_create_entry(data=dict(self.config_entry.options))
 
     async def async_step_local_control(
         self, user_input: dict[str, Any] | None = None

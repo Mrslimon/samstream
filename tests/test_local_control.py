@@ -1027,6 +1027,8 @@ async def test_first_setup_includes_local_control(hass: HomeAssistant) -> None:
             result = await flows.async_configure(flow)
         assert result["step_id"] == "local_control_done"
         result = await flows.async_configure(flow, {})
+        assert result["step_id"] == "ip_control_offer"
+        result = await flows.async_configure(flow, {"set_up_ip_control": False})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     entry = result["result"]
@@ -1098,6 +1100,8 @@ async def test_first_setup_unreachable_tv_uses_the_lan_helper(
             result = await flows.async_configure(flow)
     assert result["step_id"] == "local_control_trouble"
     result = await flows.async_configure(flow, {"next_step_id": "local_control_skip"})
+    assert result["step_id"] == "ip_control_offer"
+    result = await flows.async_configure(flow, {"set_up_ip_control": False})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["result"].options == {CONF_OCF: True}
     await hass.async_block_till_done()

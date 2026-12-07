@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import logging
 import time
@@ -15,25 +16,33 @@ from aiosamstream import (
     SAMSTREAM_APP_ID,
     AppStatus,
     DeviceInfo,
+    SamstreamAuthError,
     SamstreamConnectionError,
     SamstreamError,
     SamsungTV,
     TvSetting,
     TvSource,
 )
+from aiosamstream.ipcontrol import IpControl
 from aiosamstream.ocf import CloudDevice, OcfTvState
 from homeassistant.const import CONF_HOST
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from .const import (
     APP_SCAN_INTERVAL,
+    CONF_IP_CONTROL,
+    CONF_IP_CONTROL_PORT,
+    CONF_IP_CONTROL_TOKEN,
     CONF_SCAN_INTERVAL,
     CONF_TV_SECRET,
     CONF_WOL_TARGET,
     DOMAIN,
+    ISSUE_IP_CONTROL,
     NOTIFIER_RETRY,
     NOTIFIER_RETRY_MAX,
     OCF_FRESH,
@@ -49,6 +58,10 @@ if TYPE_CHECKING:
     from . import SamstreamConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
+
+# IP Control is a second way to ask: a short wait, and a pause after a silence.
+IP_CONTROL_POLL_TIMEOUT = 3
+IP_CONTROL_RETRY = 60
 
 # A TV that has not named its inputs is asked again after this long.
 SOURCES_RETRY_SECONDS = 300
@@ -76,6 +89,10 @@ class SamstreamState:
     ocf: OcfTvState | None = None
     # What the video decoder shows, from the notifier; None when it cannot tell.
     playback: Playback | None = None
+    # The input IP Control reports ("HDMI1", "TV"); None when that is off.
+    ip_input: str | None = None
+    # The channel number IP Control reports while the input is the tuner.
+    ip_channel: str | None = None
 
 
 def default_wol_target(host: str) -> str:
@@ -112,6 +129,18 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             ),
         )
         self.tv = tv
+        self.ip_control: IpControl | None = None
+        if entry.options.get(CONF_IP_CONTROL) and entry.data.get(CONF_IP_CONTROL_TOKEN):
+            self.ip_control = IpControl(
+                entry.data[CONF_HOST],
+                async_get_clientsession(hass),
+                token=entry.data[CONF_IP_CONTROL_TOKEN],
+                port=entry.data.get(CONF_IP_CONTROL_PORT),
+            )
+        self._ip_rejected = False
+        self._ip_next_try = 0.0
+        # The TV answered the last IP Control request (the IP control sensor).
+        self.ip_answered = False
         # What Samstream did with this TV, newest last, for Download diagnostics:
         # a TV that stops answering overnight leaves no other trace.
         self.contact_log: deque[dict[str, Any]] = deque(maxlen=CONTACT_LOG_SIZE)
@@ -266,8 +295,82 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 app_id=app_id,
                 app_name=app_name,
                 playback=await self.async_current_playback(),
+                ip_input=(ip_input := await self._async_ip_input()),
+                ip_channel=await self._async_ip_channel(ip_input),
             )
         )
+
+    async def _async_ip_input(self) -> str | None:
+        """Read the input over IP Control, without ever holding up the poll."""
+        client = self.ip_control
+        if client is None or self._ip_rejected or self.ip_backing_off:
+            return None
+        # Waiting behind a switch in progress would count as silence.
+        if client.busy:
+            return self.data.ip_input if self.data else None
+        try:
+            async with asyncio.timeout(IP_CONTROL_POLL_TIMEOUT):
+                value = await client.input_source()
+        except SamstreamAuthError:
+            self.async_ip_control_rejected()
+        except (SamstreamConnectionError, TimeoutError) as err:
+            self.async_ip_control_silent()
+            _LOGGER.debug("No IP Control from %s: %s", self.config_entry.title, err)
+        except SamstreamError as err:
+            # Refused in this state (Art Mode, for one): ask again next time.
+            self.ip_answered = True
+            _LOGGER.debug("No input from %s: %s", self.config_entry.title, err)
+        else:
+            self.ip_answered = True
+            return value
+        return None
+
+    async def _async_ip_channel(self, ip_input: str | None) -> str | None:
+        """Read the channel number while the tuner (or TV Plus) is the input."""
+        client = self.ip_control
+        if client is None or ip_input != "TV":
+            return None
+        if client.busy:
+            return self.data.ip_channel if self.data else None
+        try:
+            async with asyncio.timeout(IP_CONTROL_POLL_TIMEOUT):
+                return await client.channel()
+        except (SamstreamError, TimeoutError) as err:
+            # Extra detail only: the input read decides about backing off.
+            _LOGGER.debug("No channel from %s: %s", self.config_entry.title, err)
+        return None
+
+    @property
+    def ip_backing_off(self) -> bool:
+        """True for a while after the TV did not answer."""
+        return time.monotonic() < self._ip_next_try
+
+    @callback
+    def async_ip_control_silent(self) -> None:
+        """Note that the TV did not answer, and leave it alone for a while."""
+        self.ip_answered = False
+        self._ip_next_try = time.monotonic() + IP_CONTROL_RETRY
+
+    @callback
+    def async_ip_control_rejected(self) -> None:
+        """Report that the TV dropped the token; never pair again by ourselves."""
+        self._ip_rejected = True
+        self.ip_answered = False
+        entry = self.config_entry
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            f"{ISSUE_IP_CONTROL}_{entry.entry_id}",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_IP_CONTROL,
+            translation_placeholders={"name": entry.title},
+        )
+
+    @property
+    def ip_control_usable(self) -> bool:
+        """True while IP Control is on and the TV still takes the token."""
+        return self.ip_control is not None and not self._ip_rejected
 
     async def async_current_playback(self) -> Playback | None:
         """Playing or paused right now (fresh check); None when unknown."""

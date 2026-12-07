@@ -19,7 +19,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import SamstreamConfigEntry
-from .const import CONF_OCF
+from .const import CONF_IP_CONTROL, CONF_OCF
 from .coordinator import SamstreamCoordinator
 from .entity import SamstreamEntity
 
@@ -72,6 +72,8 @@ async def async_setup_entry(
                 category=None,
             ),
         ]
+    if entry.options.get(CONF_IP_CONTROL):
+        entities.append(IpControlSensor(coordinator))
     async_add_entities(entities)
 
 
@@ -164,6 +166,33 @@ class LocalControlSensor(SamstreamEntity, BinarySensorEntity):
     def is_on(self) -> bool:
         """The TV answered over local control within the last minute."""
         return self.coordinator.ocf_state() is not None
+
+
+class IpControlSensor(SamstreamEntity, BinarySensorEntity):
+    """On while the TV answers over IP Control."""
+
+    _attr_translation_key = "ip_control"
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: SamstreamCoordinator) -> None:
+        """Create the sensor for the coordinator's TV."""
+        super().__init__(coordinator, "ip_control")
+
+    @property
+    def available(self) -> bool:
+        """Always: a TV that does not answer is simply not connected."""
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        """The TV is on and answered the last request."""
+        coordinator = self.coordinator
+        return (
+            coordinator.data.is_on
+            and coordinator.ip_control_usable
+            and coordinator.ip_answered
+        )
 
 
 class OcfBinarySensor(SamstreamEntity, BinarySensorEntity):

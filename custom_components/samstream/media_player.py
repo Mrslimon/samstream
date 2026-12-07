@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Iterator
+from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
@@ -15,10 +15,13 @@ from urllib.parse import urlsplit
 from aiosamstream import (
     SAMSTREAM_APP_ID,
     OcfError,
+    SamstreamAuthError,
     SamstreamConnectionError,
     SamstreamError,
+    TvSource,
     youtube_id,
 )
+from aiosamstream.ipcontrol import IP_CONTROL_FAILED, IpControlRefusedError
 from aiosamstream.ocf import OcfTvState
 from aiosamstream.ocf.coap_tcp import GET, POST, code_text, code_value
 from homeassistant.components import media_source
@@ -50,6 +53,7 @@ from .art_gallery import CONTENT_ID, upload_url
 from .art_gallery import describe as describe_art
 from .const import (
     CONF_CORNER,
+    CONF_CORNER_ART_MODE,
     CONF_CORNER_FIT,
     CONF_CORNER_SECONDS,
     CONF_CORNER_SIZE,
@@ -119,6 +123,7 @@ WAKE_WAIT_SECONDS = 25
 WOL_REPEAT_SECONDS = 8
 # Standby shows within a few seconds of the Power key.
 OFF_WAIT_SECONDS = 6
+ART_MODE_WAIT = 5  # seconds to ask a Frame whether it shows art
 # The TV's REST server drops out now and then (for a few seconds after an install).
 LAUNCH_ATTEMPTS = 5
 LAUNCH_RETRY_SECONDS = 2
@@ -336,6 +341,12 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         data = self.coordinator.data
         if (input_name := _ocf_input_name(data.ocf)) is not None:
             return input_name
+        if data.app_name is None and data.ip_input is not None:
+            return _ip_input_name(
+                data.ip_input,
+                self.coordinator.sources,
+                self.coordinator.config_entry.options,
+            )
         if data.app_name is None and data.is_on and self.coordinator.app_source == "tv":
             return SOURCE_HOME
         return data.app_name
@@ -359,8 +370,12 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
     @property
     def media_channel(self) -> str | None:
         """Channel name (or number) on Live TV, as the TV reports it."""
-        ocf = self.coordinator.data.ocf
-        if ocf is None or not _on_channel(ocf):
+        data = self.coordinator.data
+        ocf = data.ocf
+        if ocf is None:
+            # IP Control knows only the number.
+            return data.ip_channel if data.app_id in (None, TV_PLUS_APP) else None
+        if not _on_channel(ocf):
             return None
         return ocf.channel_name or ocf.channel_number
 
@@ -457,9 +472,56 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         )
         return self.coordinator.tv.power_off(full=full)
 
+    async def _async_nothing_to_turn_off(self) -> bool:
+        """Say whether the power key would turn the TV back on, not off.
+
+        The key is a toggle: it wakes a TV already in standby, and it takes a
+        Frame out of Art Mode. When the TV cannot be asked, press it as before.
+        """
+        try:
+            info = await self.coordinator.tv.device_info()
+        except SamstreamError:
+            return False
+        if info.power_on is False:
+            self.coordinator.async_set_updated_data(
+                replace(self.coordinator.data, is_on=False, volume=None, muted=None)
+            )
+            return True
+        full_off = (
+            self.coordinator.config_entry.options.get(CONF_FRAME_POWER, "art") == "off"
+        )
+        return self._frame and not full_off and bool(await self._async_in_art_mode())
+
+    async def _async_in_art_mode(self) -> bool | None:
+        """Art Mode from local control, else the art channel, else IP Control."""
+        coordinator = self.coordinator
+        ocf = coordinator.data.ocf
+        if ocf is not None and ocf.art_mode is not None:
+            return ocf.art_mode
+        answer: bool | None = None
+        try:
+            async with asyncio.timeout(ART_MODE_WAIT), coordinator.tv.art() as art:
+                answer = await art.get_art_mode()
+        except (SamstreamError, TimeoutError) as err:
+            _LOGGER.debug("No Art Mode from the art channel: %s", err)
+        client = coordinator.ip_control
+        # The art channel also says "no" for an empty reply: ask a second way.
+        if answer or client is None or not coordinator.ip_control_usable:
+            return answer
+        try:
+            async with asyncio.timeout(ART_MODE_WAIT):
+                second = await client.art_mode()
+        except (SamstreamError, TimeoutError) as err:
+            _LOGGER.debug("No Art Mode over IP Control: %s", err)
+            return answer
+        return answer if second is None else second
+
     async def async_turn_off(self) -> None:
         """Standby (a Frame: Art Mode, or fully off when set so)."""
         self.coordinator.note_contact("command: turn off")
+        if await self._async_nothing_to_turn_off():
+            self.coordinator.note_contact("command: turn off", "already off or art")
+            return
         await self._async_call(self._power_off())
         # The TV keeps answering for a few seconds while it shuts down.
         self.coordinator.async_set_updated_data(
@@ -545,19 +607,13 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
 
     async def async_select_source(self, source: str) -> None:
         """Launch the app with this name; switch input by id (local control) or key."""
-        ocf, device = self.coordinator.data.ocf, self.coordinator.ocf_device
         wanted = _source_match(source)
-        if ocf is not None and device is not None and source != SOURCE_HOME:
-            for source_id, name in ocf.input_sources:
-                if name == source or _source_match(name) == wanted:
-                    await self._async_call(_sent(device.select_input(source_id)))
-                    return
-        for listed in self.coordinator.sources:
-            if listed.name == source or _source_match(listed.name) == wanted:
-                await self._async_call(
-                    self.coordinator.tv.launch_source(listed.source_id)
-                )
-                return
+        if await self._async_ocf_select(source):
+            return
+        if await self._async_ip_select(source):
+            return
+        if await self._async_listed_select(source):
+            return
         for known, key in {
             **SOURCE_KEYS,
             **source_keys(self.coordinator.config_entry.options),
@@ -575,6 +631,76 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             translation_key="unknown_source",
             translation_placeholders={"source": source},
         )
+
+    async def _async_ocf_select(self, source: str) -> bool:
+        """Switch input over local control; if that fails, try IP Control."""
+        ocf, device = self.coordinator.data.ocf, self.coordinator.ocf_device
+        if ocf is None or device is None or source == SOURCE_HOME:
+            return False
+        wanted = _source_match(source)
+        for source_id, name in ocf.input_sources:
+            if name == source or _source_match(name) == wanted:
+                try:
+                    await self._async_call(_sent(device.select_input(source_id)))
+                except HomeAssistantError:
+                    if not await self._async_ip_select(source):
+                        raise
+                return True
+        return False
+
+    async def _async_listed_select(self, source: str) -> bool:
+        """Switch to an input under the name the TV lists it."""
+        wanted = _source_match(source)
+        for listed in self.coordinator.sources:
+            if listed.name == source or _source_match(listed.name) == wanted:
+                await self._async_call(
+                    self.coordinator.tv.launch_source(listed.source_id)
+                )
+                return True
+        return False
+
+    async def _async_ip_select(self, source: str) -> bool:  # noqa: PLR0911
+        """Switch input over IP Control; False leaves it to the other ways."""
+        coordinator = self.coordinator
+        client = coordinator.ip_control
+        wanted = _ip_input(source, coordinator.sources)
+        if client is None or not coordinator.ip_control_usable or wanted is None:
+            return False
+        if coordinator.ip_backing_off:
+            return False
+        try:
+            await client.select_input(wanted)
+        except IpControlRefusedError as err:
+            # -32002 is only "Failed": believe the TV if it lists a live device.
+            powered = any(
+                each.powered and _ip_input(each.name, coordinator.sources) == wanted
+                for each in coordinator.sources
+            )
+            if err.code == IP_CONTROL_FAILED and not powered:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="input_not_connected",
+                    translation_placeholders={"source": source},
+                ) from err
+            # A model or screen without this (a 2024 Frame, Art Mode).
+            _LOGGER.debug("IP Control would not switch input: %s", err)
+            return False
+        except SamstreamAuthError:
+            coordinator.async_ip_control_rejected()
+            return False
+        except SamstreamConnectionError as err:
+            coordinator.async_ip_control_silent()
+            _LOGGER.debug("IP Control did not switch input: %s", err)
+            return False
+        except SamstreamError as err:
+            _LOGGER.debug("IP Control did not switch input: %s", err)
+            return False
+        coordinator.ip_answered = True
+        # The app that was on screen is behind the input now.
+        coordinator.async_set_updated_data(
+            replace(coordinator.data, ip_input=wanted, app_id=None, app_name=None)
+        )
+        return True
 
     async def async_play_media(
         self, media_type: MediaType | str, media_id: str, **kwargs: Any
@@ -728,6 +854,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         corner_position: str | None = None,
         corner_size: str | None = None,
         corner_fit: str | None = None,
+        corner_in_art_mode: bool | None = None,
         fit: str | None = None,
         hud: bool = True,
         tv_corner: str | None = None,
@@ -800,7 +927,11 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 return await self.coordinator.async_current_app()
 
         front = _once(current_app)
-        if corner and await self._async_something_playing(front):
+        if corner_in_art_mode is None:
+            corner_in_art_mode = options.get(CONF_CORNER_ART_MODE, False)
+        if corner and await self._async_something_playing(
+            front, over_art=corner_in_art_mode
+        ):
             size = corner_size or options.get(CONF_CORNER_SIZE, DEFAULT_CORNER_SIZE)
             corner_picture = corner_fit or options.get(
                 CONF_CORNER_FIT, DEFAULT_CORNER_FIT
@@ -969,19 +1100,20 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         self._log_elapsed("play_grid done,", started)
 
     async def _async_something_playing(
-        self, front: Callable[[], Awaitable[str | None]]
+        self, front: Callable[[], Awaitable[str | None]], *, over_art: bool = False
     ) -> bool:
         """Tell whether the TV shows something a camera should not replace.
 
         An app (playing or paused: the TV does not say), Live TV or an HDMI
         input. Without local control the TV cannot tell Home from an input, so
-        "no app" counts too: the corner never interrupts anyone.
+        "no app" counts too: the corner never interrupts anyone. `over_art` counts
+        a Frame's Art Mode too, so the camera stays in a corner over the artwork.
         """
         if not self.coordinator.data.is_on or self._interruption is not None:
             return False
         ocf = self.coordinator.ocf_state()
         if ocf is not None and ocf.art_mode:
-            return False
+            return over_art
         # A corner camera still up means something was playing under it. An app
         # the TV itself names in front counts too: the REST `visible` flag can
         # miss it.
@@ -1972,6 +2104,31 @@ def _title_from(media_id: str) -> str:
     """File name without folders, query or extension, as a fallback title."""
     name = media_id.split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
     return name.rsplit(".", 1)[0] if "." in name else name
+
+
+def _ip_input(source: str, listed: tuple[TvSource, ...]) -> str | None:
+    """Return IP Control's word for a source ("PC" -> "HDMI1"), if it has one."""
+    wanted = _source_match(source)
+    for each in listed:
+        if each.name == source or _source_match(each.name) == wanted:
+            wanted = _source_match(each.source_id.rsplit("@", 1)[-1])
+            break
+    if wanted in {"hdmi1", "hdmi2", "hdmi3", "hdmi4"}:
+        return wanted.upper()
+    return "TV" if wanted in {"tv", "livetv"} else None
+
+
+def _ip_input_name(
+    value: str, listed: tuple[TvSource, ...], options: Mapping[str, Any]
+) -> str:
+    """Return the name in the source list for an input IP Control reports."""
+    for each in listed:
+        if _ip_input(each.name, listed) == value:
+            return each.name
+    for name in source_keys(options):
+        if _ip_input(name, ()) == value:
+            return name
+    return value
 
 
 def _source_match(name: str) -> str:

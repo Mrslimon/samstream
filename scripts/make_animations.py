@@ -773,6 +773,150 @@ def developer_mode(*, rtl: bool = False) -> Composition:
     return c
 
 
+def ip_control() -> Composition:
+    """Turn IP Remote on in the TV's settings, then Allow on the prompt over it.
+
+    Markers: "ip_remote" (the switch), "allow" (the prompt pops over the screen).
+    """
+    frames, prompt = 270, 120
+    c = Composition("ip-control", W, 540, frames)
+    cx, cy = W / 2, 262
+    # The tick once Allow is pressed.
+    c.shape(
+        "tick",
+        group(
+            path([(-24, 2), (-7, 19), (28, -20)]),
+            stroke(SURFACE, 12),
+            trim(end=[(212, 0), (232, 100)]),
+            name="mark",
+        ),
+        group(ellipse([110, 110]), fill(SUCCESS), name="badge"),
+        position=(cx, cy),
+        scale=[(205, (0, 0)), (218, (112, 112)), (224, (100, 100))],
+        opacity=[(205, 100), (frames - 15, 100), (frames - 1, 0)],
+        ease=POP,
+        start=205,
+    )
+    # The pointer presses Allow.
+    c.shape(
+        "pointer",
+        group(ellipse([30, 30]), fill(ACCENT), stroke(SURFACE, 4)),
+        position=[(150, (cx + 260, cy + 170)), (180, (cx - 90, cy + 62))],
+        scale=[(182, (100, 100)), (188, (66, 66)), (196, (100, 100))],
+        opacity=[(150, 0), (158, 100), (198, 100), (204, 0)],
+        ease=EASE_OUT,
+        start=150,
+        end=205,
+    )
+    for name, label, dx, color in (
+        ("allow", "Allow", -105, ACCENT),
+        ("deny", "Deny", 105, WELL),
+    ):
+        c.text(
+            f"{name}_label",
+            label,
+            size=22,
+            color=SURFACE if name == "allow" else INK,
+            weight="Medium",
+            position=(cx + dx, cy + 62),
+            opacity=[(prompt, 0), (prompt + 10, 100), (198, 100), (206, 0)],
+            start=prompt,
+            end=207,
+        )
+        c.shape(
+            f"{name}_button",
+            group(rect([180, 52], 26), fill(color)),
+            position=(cx + dx, cy + 54),
+            scale=_press(185) if name == "allow" else (100, 100),
+            opacity=[(prompt, 0), (prompt + 10, 100), (198, 100), (206, 0)],
+            start=prompt,
+            end=207,
+        )
+    for name, label, size, color, dy in (
+        ("ask", "Allow this device?", 28, INK, -50),
+        ("who", "Home Assistant", 20, MUTED, -12),
+    ):
+        c.text(
+            f"prompt_{name}",
+            label,
+            size=size,
+            color=color,
+            weight="Medium",
+            position=(cx, cy + dy),
+            opacity=[(prompt, 0), (prompt + 10, 100), (198, 100), (206, 0)],
+            start=prompt,
+            end=207,
+        )
+    c.shape(
+        "prompt_card",
+        group(rect([460, 220], 22), fill(SURFACE)),
+        position=(cx, cy),
+        scale=[(prompt, (80, 80)), (prompt + 14, (100, 100))],
+        opacity=[(prompt, 0), (prompt + 10, 100), (198, 100), (206, 0)],
+        ease=POP,
+        start=prompt,
+        end=207,
+    )
+    c.shape(
+        "shade",
+        group(rect([760, 420], 6), fill("#000000")),
+        position=(cx, cy),
+        opacity=[(prompt, 0), (prompt + 10, 60), (frames - 15, 60), (frames - 1, 0)],
+        start=prompt,
+    )
+    # The settings page: the pointer taps the IP Remote switch on.
+    row = cy + 10
+    c.shape(
+        "tap",
+        group(ellipse([30, 30]), fill(ACCENT), stroke(SURFACE, 4)),
+        position=[(0, (cx + 340, cy + 190)), (40, (cx + 240, row))],
+        scale=[(46, (100, 100)), (52, (66, 66)), (60, (100, 100))],
+        opacity=[(0, 0), (10, 100), (80, 100), (95, 0)],
+        ease=EASE_OUT,
+        end=100,
+    )
+    c.shape(
+        "knob",
+        group(ellipse([34, 34]), fill(SURFACE)),
+        position=[(52, (cx + 222, row)), (60, (cx + 258, row))],
+        ease=POP,
+    )
+    c.shape(
+        "track",
+        group(rect([84, 44], 22), fill_keys([(52, MUTED), (60, ACCENT)])),
+        position=(cx + 240, row),
+    )
+    for name, label, size, color, dy in (
+        ("path", "Settings > Connection > Network > Expert Settings", 21, MUTED, -140),
+        ("label", "IP Remote", 30, SURFACE, 0),
+    ):
+        c.text(
+            f"row_{name}",
+            label,
+            size=size,
+            color="#c9d1db" if name == "path" else color,
+            justify=0,
+            position=(cx - 330, row + dy + 10),
+        )
+    c.shape("row", group(rect([680, 92], 18), fill(SCREEN_TILE)), position=(cx, row))
+    for index, dy in enumerate((-80, 110)):
+        c.shape(
+            f"other_row{index}",
+            group(rect([200, 14], 7, position=(-210, 0)), fill(SCREEN_TILE)),
+            position=(cx, row + dy),
+        )
+    c.shape("tv_screen", group(rect([760, 420], 6), fill(SCREEN)), position=(cx, cy))
+    c.shape("tv_bezel", group(rect([776, 436], 12), fill(INK)), position=(cx, cy))
+    c.shape(
+        "tv_stand",
+        group(rect([200, 10], 5), fill(INK)),
+        group(rect([16, 30], 2, position=(0, -18)), fill(INK)),
+        position=(cx, cy + 250),
+    )
+    c.markers = [("ip_remote", 0, prompt), ("allow", prompt, frames - prompt)]  # type: ignore[attr-defined]
+    return c
+
+
 def lottie(comp: Composition) -> dict:
     data = comp.to_json()
     data["markers"] = [
@@ -809,6 +953,18 @@ CAPTIONS = {
 }
 
 
+IP_CAPTIONS = {
+    "en": [
+        "On the TV, turn on IP Remote under Expert Settings",
+        "Select Allow when the TV asks",
+    ],
+    "ar": [
+        "على التلفاز، فعّل IP Remote من إعدادات الخبراء",
+        "اختر سماح عندما يسألك التلفاز",
+    ],
+}
+
+
 def write_svg(name: str, svg: str) -> Path:
     SVG_OUT.mkdir(parents=True, exist_ok=True)
     target = SVG_OUT / name
@@ -837,6 +993,13 @@ if __name__ == "__main__":
             write_svg(
                 f"developer-mode.{lang}.svg",
                 to_svg(guide, captions=captions, rtl=rtl),
+            )
+        )
+    for lang, captions in IP_CAPTIONS.items():
+        written.append(
+            write_svg(
+                f"ip-control.{lang}.svg",
+                to_svg(lottie(ip_control()), captions=captions, rtl=lang == "ar"),
             )
         )
     for item in written:

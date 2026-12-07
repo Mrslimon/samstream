@@ -2,6 +2,17 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.7b5 (2026-12-07, beta)
+
+### 🔌 IP Control, and no more home screen flash
+
+- **New:** Optional IP Control. Samstream already does almost everything without it, so we had not enabled this way before; some TVs need it, so from now on you can turn it on. It is offered when you add a TV and under **Configure**, and has its own **IP control** sensor. Turn on **IP Remote** on the TV, select **Allow** once, and Home Assistant switches inputs directly and shows the current one. It may help on TVs that do not list their inputs (#9), not yet tried on one. The TV's input switching was checked on a 2023 QN800C with a test script; pairing and switching from Home Assistant have not been tried on a TV yet. A 2024 Frame is reported not to switch inputs this way.
+- **New:** With IP Control, the channel number is shown without local control.
+- **New:** On a Frame with local control, a corner camera can stay over Art Mode: **Configure → Cameras → Corner camera over Art Mode**, or `corner_in_art_mode: true` in `play_stream` (#12). Not yet tried on a Frame.
+- **Fixed:** A full screen camera or message no longer flashes the Samstream home screen first; the screen stays black until the picture arrives (#28). This is in the TV app (now 0.16.9), which updates by itself when the TV is on and Samstream is not on screen. Not yet tried on a TV, so please report how it looks. Thank you to [liltof](https://github.com/liltof) for the report and the photo.
+- **Fixed:** Turn off on a Frame already in Art Mode no longer switches it back to TV, and turn off no longer wakes a TV already in standby. Not yet tried on a Frame.
+- **Fixed:** An install refused with "Invalid format of certificate in signature" now says what to check: the TV's date, time and internet access (#20). Thank you to [bexem](https://github.com/bexem).
+
 ## 0.4.7b4 (2026-12-06, beta)
 
 ### 🧱 A fix for a camera grid that freezes after a few minutes

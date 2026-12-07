@@ -7,13 +7,14 @@
     <!-- Samsung Product API (AVPlay); resolved by the TV at runtime, not bundled -->
     <script src="$WEBAPIS/webapis/webapis.js"></script>
   </head>
-  <body>
+  <body class="booting">
     <!-- AVPlay renders on the video plane behind the transparent HTML layer -->
     <object id="av-player" type="application/avplayer"></object>
     <!-- go2rtc MSE streams render here instead of the AVPlay plane -->
     <video id="mse-video" muted playsinline></video>
 
-    <main id="home">
+    <!-- Hidden until boot() knows there is nothing from HA to show instead (#28) -->
+    <main id="home" hidden>
       <header class="brand">
         <svg viewBox="0 0 64 64" aria-hidden="true">
           <rect x="6" y="20" width="36" height="26" rx="7" />

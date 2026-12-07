@@ -94,11 +94,30 @@
           "local_control_lan": "Use the LAN helper on a computer",
           "local_control_skip": "Finish now (set up local control later in Configure)"
         }
+      },
+      "ip_control_failed": {
+        "title": "IP Control is not paired",
+        "description": "Untick the box and select Submit to go on without it.",
+        "data": {
+          "retry": "Try again"
+        }
+      },
+      "ip_control_done": {
+        "title": "IP Control paired",
+        "description": "![Paired](/samstream_files/animations/paired.svg)\n\n{name} accepted IP Control. Select Submit to finish."
+      },
+      "ip_control_offer": {
+        "title": "IP Control (optional)",
+        "description": "![Turning on IP Remote, then allowing Home Assistant](/samstream_files/animations/ip-control.en.svg)\n\nIP Control is a second, direct line from Home Assistant to {name}, on your own network.\n\nSamstream already does almost everything without this, so we had not enabled this way before. Some TVs need it, so from now on you can turn it on. With it:\n\n- Home Assistant switches the TV's inputs (HDMI 1 to 4, Live TV) directly, on TVs that support it.\n- The player shows which input is on.\n\nTo set it up:\n\n1. Turn the TV on. Leave Art Mode on a Frame.\n2. On the TV, open **Settings → Connection → Network → Expert Settings** and turn on **IP Remote**.\n3. Tick the box below and select Submit. Then select **Allow** on the TV.\n\nYou can also do this later under Configure.",
+        "data": {
+          "set_up_ip_control": "Set up IP Control"
+        }
       }
     },
     "progress": {
       "wait_for_allow": "![Pairing the TV with Home Assistant](/samstream_files/animations/connecting.svg)\n\nLook at {name}: a message asks whether to allow \"Home Assistant Samstream\". Choose **Allow** with the remote. Waiting up to 60 seconds.",
-      "onboarding": "![Connecting](/samstream_files/animations/loading.svg)\n\nSetting up {name} and waiting for it to connect to Home Assistant. This can take up to a minute."
+      "onboarding": "![Connecting](/samstream_files/animations/loading.svg)\n\nSetting up {name} and waiting for it to connect to Home Assistant. This can take up to a minute.",
+      "ip_control_allow": "![](/samstream_files/animations/connecting.svg)\n\nSelect **Allow** on {name} now."
     },
     "error": {
       "cannot_connect": "Cannot reach the TV. Check that it is on and that the IP address is correct.",
@@ -106,7 +125,10 @@
       "pairing_timeout": "Nobody accepted the request on the TV in time.",
       "unknown": "Unexpected error, see the Home Assistant log.",
       "invalid_pin": "Enter the PIN shown on the TV: 4 to 8 digits.",
-      "invalid_credential": "That does not look like the credential the helper printed. Copy the whole line."
+      "invalid_credential": "That does not look like the credential the helper printed. Copy the whole line.",
+      "ip_control_unreachable": "The TV did not accept the connection. Check that it is on and that IP Remote is turned on. Some models do not have it.",
+      "ip_control_timeout": "Nobody selected Allow on the TV in time, or the TV is in Art Mode.",
+      "ip_control_refused": "The TV did not allow it. Check that it is on, not in Art Mode, and select Allow."
     },
     "abort": {
       "already_configured": "This TV is already set up. Its address has been updated if it changed.",
@@ -134,6 +156,7 @@
           "camera_9": "Camera 9",
           "camera_sound": "Camera sound",
           "corner_view": "Show cameras in a corner",
+          "corner_in_art_mode": "Corner camera over Art Mode",
           "tv_corner": "Corner",
           "corner_size": "Corner camera size",
           "corner_fit": "Corner camera picture",
@@ -144,6 +167,7 @@
         "data_description": {
           "camera_sound": "Play the camera's sound when it opens full screen. A corner camera has no sound.",
           "corner_view": "With something playing, the camera appears in a corner over it and nothing pauses. With the TV off it opens full screen, and so does Home when local control can tell it apart. Turn off to always open full screen. An action can override this.",
+          "corner_in_art_mode": "For a Frame with local control: while it shows art, the camera appears in a corner over it and the TV stays in Art Mode. Off: the camera opens full screen there. An action can override this.",
           "tv_corner": "Where the corner camera appears.",
           "text_position": "Where the message sits over the camera. The corner camera has it at the top or the bottom (Middle counts as bottom there).",
           "corner_seconds": "Used when the action gives no duration. The TV remote cannot close the corner camera; the Stop stream action can."
@@ -171,7 +195,8 @@
           "network": "Network: Wake-on-LAN and TV check interval",
           "voice_bridge": "Voice bridge: Bixby, Alexa or the TV app to Assist",
           "local_control": "Local control: SmartThings features over your own network",
-          "app_signing": "App signing: certificates for installing Samstream"
+          "app_signing": "App signing: certificates for installing Samstream",
+          "ip_control": "IP Control: switch inputs over IP Remote"
         }
       },
       "app_signing": {
@@ -336,6 +361,25 @@
       "local_control_reconnected": {
         "title": "Reconnected",
         "description": "![Reconnected](/samstream_files/animations/paired.svg)\n\n{name} is connected to Home Assistant again."
+      },
+      "ip_control_failed": {
+        "title": "IP Control is not paired",
+        "description": "Untick the box and select Submit to go on without it.",
+        "data": {
+          "retry": "Try again"
+        }
+      },
+      "ip_control_done": {
+        "title": "IP Control paired",
+        "description": "![Paired](/samstream_files/animations/paired.svg)\n\n{name} accepted IP Control. Select Submit to finish."
+      },
+      "ip_control": {
+        "title": "IP Control",
+        "description": "![Turning on IP Remote, then allowing Home Assistant](/samstream_files/animations/ip-control.en.svg)\n\nIP Control is a second, direct line from Home Assistant to {name}, on your own network.\n\nSamstream already does almost everything without this, so we had not enabled this way before. Some TVs need it, so from now on you can turn it on. With it:\n\n- Home Assistant switches the TV's inputs (HDMI 1 to 4, Live TV) directly, on TVs that support it.\n- The player shows which input is on.\n\nTo set it up:\n\n1. Turn the TV on. Leave Art Mode on a Frame.\n2. On the TV, open **Settings → Connection → Network → Expert Settings** and turn on **IP Remote**.\n3. Choose **Pair now** below, then select **Allow** on the TV.",
+        "menu_options": {
+          "ip_control_pair": "Pair now (the TV asks you to allow it)",
+          "ip_control_off": "Turn IP Control off"
+        }
       }
     },
     "error": {
@@ -354,12 +398,16 @@
       "token_too_short": "Use at least 16 characters.",
       "invalid_pin": "Enter the PIN shown on the TV: 4 to 8 digits.",
       "invalid_credential": "That does not look like the credential the helper printed. Copy the whole line.",
-      "no_address": "Home Assistant does not know its own address on your network yet. Set it in Settings → System → Network, then try again."
+      "no_address": "Home Assistant does not know its own address on your network yet. Set it in Settings → System → Network, then try again.",
+      "ip_control_unreachable": "The TV did not accept the connection. Check that it is on and that IP Remote is turned on. Some models do not have it.",
+      "ip_control_timeout": "Nobody selected Allow on the TV in time, or the TV is in Art Mode.",
+      "ip_control_refused": "The TV did not allow it. Check that it is on, not in Art Mode, and select Allow."
     },
     "progress": {
       "samsung_sign_in": "On a computer on your network that has a browser and Node.js, run:\n\n`{command}`\n\nIt opens the Samsung sign-in page. Sign in with your Samsung account; this screen continues by itself. The code works once and expires in 10 minutes.",
       "onboarding": "![Connecting](/samstream_files/animations/loading.svg)\n\nSetting up {name} and waiting for it to connect to Home Assistant. This can take up to a minute.",
-      "reconnecting": "![Reconnecting](/samstream_files/animations/connecting.svg)\n\nRestarting the SmartThings service on {name}. When the TV asks whether to allow the reconnect, choose **Allow**. Waiting up to two minutes."
+      "reconnecting": "![Reconnecting](/samstream_files/animations/connecting.svg)\n\nRestarting the SmartThings service on {name}. When the TV asks whether to allow the reconnect, choose **Allow**. Waiting up to two minutes.",
+      "ip_control_allow": "![](/samstream_files/animations/connecting.svg)\n\nSelect **Allow** on {name} now."
     },
     "abort": {
       "signing_ready": "App signing is ready: {status}. Use the Install Samstream app button on the TV device.",
@@ -400,6 +448,9 @@
       },
       "grayscale": {
         "name": "Greyscale"
+      },
+      "ip_control": {
+        "name": "IP control"
       }
     },
     "sensor": {
@@ -604,6 +655,9 @@
     "device_profile_missing": {
       "message": "{name} runs an older Tizen, which needs the certificate's device profile, and none is stored. Open Samstream → Configure → App signing and sign in with Samsung again (or import certificates that have device-profile.xml next to them), then install again. The TV said: {error}"
     },
+    "certificate_rejected": {
+      "message": "{name} refused the certificate. This often means the TV cannot check it: make sure the TV's date and time are right and that it can reach the internet (no Pi-hole, AdGuard, firewall or DNS rule in the way). Then restart the TV fully (hold the power button until the logo shows) and install again. The TV said: {error}"
+    },
     "certificate_missing_tv": {
       "message": "The Samsung certificate does not include {name} yet (DUID {duid}). Sign in to Samsung again under Samstream → Configure → App signing: the new certificate covers all your TVs."
     },
@@ -615,6 +669,9 @@
     },
     "art_file_unreadable": {
       "message": "Could not read the image at {path}: {error}"
+    },
+    "input_not_connected": {
+      "message": "Nothing is switched on at {source}, so the TV will not switch to it."
     }
   },
   "services": {
@@ -687,6 +744,10 @@
         "corner_fit": {
           "name": "Corner picture",
           "description": "How the camera fills the corner box. Defaults to the Cameras setting."
+        },
+        "corner_in_art_mode": {
+          "name": "Corner over Art Mode",
+          "description": "On a Frame showing art, put the camera in a corner and stay in Art Mode. Defaults to the Cameras setting."
         },
         "fit": {
           "name": "Full-screen picture",
@@ -1039,6 +1100,10 @@
     "ocf_release": {
       "title": "Could not confirm {name} let go of local control",
       "description": "Home Assistant turned local control off, but {name} did not answer, so it could not confirm the TV released ownership. If it is awake and on the network, try **Configure → Local control → Remove** again. Otherwise the TV may still show as owned by this Home Assistant; remove it in the SmartThings app, or reset its network settings, before pairing it again."
+    },
+    "ip_control_pair": {
+      "title": "{name} no longer accepts IP Control",
+      "description": "The TV rejected the stored IP Control token. Open the TV's Configure dialog, choose IP Control and pair again."
     }
   },
   "selector": {

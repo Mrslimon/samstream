@@ -203,6 +203,8 @@ async function boot(): Promise<void> {
   const launch = readLaunchPayload(haUrl);
   app.debug(launch ? `launched by HA: ${launch.stream.label || "camera"}` : "plain launch");
   if (launch) app.playPayload(launch);
+  // What to show is decided, all in one frame: end the black boot screen.
+  document.body.classList.remove("booting");
   // HA opening Samstream while it already runs.
   window.addEventListener("appcontrol", () => {
     const again = readLaunchPayload(haUrl);
@@ -211,4 +213,9 @@ async function boot(): Promise<void> {
   });
 }
 
-void boot();
+boot().catch((error) => {
+  // Never leave the viewer on a black screen.
+  document.body.classList.remove("booting");
+  byId("home").hidden = false;
+  throw error;
+});

@@ -25,7 +25,14 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
 from . import SamstreamConfigEntry
-from .const import ATTR_APP_ID, CONF_OCF, SCREEN_HOME, SCREEN_OTHER
+from .const import (
+    ATTR_APP_ID,
+    CONF_IP_CONTROL,
+    CONF_OCF,
+    SCREEN_HOME,
+    SCREEN_OTHER,
+    TV_PLUS_APP,
+)
 from .coordinator import SamstreamCoordinator
 from .entity import SamstreamEntity
 
@@ -47,6 +54,8 @@ async def async_setup_entry(
     ]
     if entry.options.get(CONF_OCF):
         entities += [OcfSensor(coordinator, d) for d in OCF_SENSORS]
+    elif entry.options.get(CONF_IP_CONTROL):
+        entities.append(IpChannelSensor(coordinator))
     async_add_entities(entities)
 
 
@@ -219,6 +228,29 @@ class TvSettingSensor(SamstreamEntity, SensorEntity):
             "dimmed": setting.dimmed if setting else None,
             "placeholder": setting.placeholder if setting else None,
         }
+
+
+class IpChannelSensor(SamstreamEntity, SensorEntity):
+    """The channel number over IP Control (local control has its own sensor)."""
+
+    _attr_translation_key = "channel"
+
+    def __init__(self, coordinator: SamstreamCoordinator) -> None:
+        """Create the sensor for the coordinator's TV."""
+        super().__init__(coordinator, "channel")
+
+    @property
+    def available(self) -> bool:
+        """While the TV is on a channel."""
+        return super().available and self.native_value is not None
+
+    @property
+    def native_value(self) -> str | None:
+        """The number, unless another app is in front of the tuner."""
+        data = self.coordinator.data
+        if not data.is_on or data.app_id not in (None, TV_PLUS_APP):
+            return None
+        return data.ip_channel
 
 
 def _channel(ocf: OcfTvState) -> str | None:

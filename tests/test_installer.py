@@ -486,6 +486,22 @@ async def test_old_tv_gets_the_profile_and_no_notifier(
 
 
 @pytest.mark.usefixtures("setup_entry")
+async def test_rejected_certificate_points_at_clock_and_internet(
+    hass: HomeAssistant, sdb: MagicMock
+) -> None:
+    sdb.platform_version.return_value = (6, 0)
+    sdb.install.side_effect = SdbError(
+        "Install of SmStrm0001.Samstream failed: Check certificate error: "
+        "Invalid format of certificate in signature.:<-2>"
+    )
+    await async_save_signing(hass, setup_for(["EXCBZZZZGFIFJSY"]))
+    with pytest.raises(HomeAssistantError) as err:
+        await _install_bundled(hass)
+
+    assert err.value.translation_key == "certificate_rejected"
+
+
+@pytest.mark.usefixtures("setup_entry")
 @pytest.mark.parametrize(
     ("version", "profile", "error"),
     [
