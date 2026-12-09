@@ -186,6 +186,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             vol.Optional("corner_in_art_mode"): cv.boolean,
             vol.Optional("fit"): vol.In(CORNER_FITS),
             vol.Optional("hud"): cv.boolean,
+            vol.Optional("live_badge"): cv.boolean,
             # The former field: "off" means corner false, a corner its position.
             vol.Optional("tv_corner"): vol.In(TV_CORNERS),
         },
@@ -222,6 +223,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             ),
             vol.Optional("return_to_previous", default=True): cv.boolean,
             vol.Optional("hud"): cv.boolean,
+            vol.Optional("live_badge"): cv.boolean,
         },
         func="async_play_grid",
     )

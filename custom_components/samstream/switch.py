@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.const import CONF_MODEL
+from homeassistant.const import CONF_MODEL, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -25,8 +25,17 @@ async def async_setup_entry(
 ) -> None:
     """Add the Art Mode switch for a Frame with local control."""
     coordinator = entry.runtime_data.coordinator
-    if entry.options.get(CONF_OCF) and _is_frame(entry):
-        async_add_entities([ArtModeSwitch(coordinator)])
+    if not entry.options.get(CONF_OCF):
+        return
+    entities: list[SwitchEntity] = [
+        SensorSwitch(coordinator, "light_sensor", "Light", "light_sensor_enabled"),
+        SensorSwitch(
+            coordinator, "sound_sensor", "SoundRecognition", "sound_sensor_enabled"
+        ),
+    ]
+    if _is_frame(entry):
+        entities.append(ArtModeSwitch(coordinator))
+    async_add_entities(entities)
 
 
 def _is_frame(entry: SamstreamConfigEntry) -> bool:
@@ -75,6 +84,53 @@ class ArtModeSwitch(SamstreamEntity, SwitchEntity):
         """Leave Art Mode (power key); nothing to do when not in it."""
         if self.is_on:
             await self._async_call(self.coordinator.tv.toggle_art_mode())
+
+
+class SensorSwitch(SamstreamEntity, SwitchEntity):
+    """One of the TV's sensors (ambient light, sound), with local control."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self,
+        coordinator: SamstreamCoordinator,
+        key: str,
+        sensor: str,
+        field: str,
+    ) -> None:
+        """Create the switch for one sensor of the coordinator's TV."""
+        super().__init__(coordinator, key)
+        self._attr_translation_key = key
+        self._sensor = sensor
+        self._field = field
+
+    @property
+    def available(self) -> bool:
+        """While the TV reports whether the sensor is on."""
+        ocf = self.coordinator.data.ocf
+        return super().available and ocf is not None and self.is_on is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        """The sensor's switch as the TV reports it."""
+        ocf = self.coordinator.data.ocf
+        return getattr(ocf, self._field) if ocf else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Switch the sensor on."""
+        await self._async_set(enabled=True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Switch the sensor off."""
+        await self._async_set(enabled=False)
+
+    async def _async_set(self, *, enabled: bool) -> None:
+        device = self.coordinator.ocf_device
+        if device is None:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="local_control_unavailable"
+            )
+        await self._async_call(_sent(device.set_sensor(self._sensor, enabled=enabled)))
 
 
 async def _sent(command: Any) -> None:

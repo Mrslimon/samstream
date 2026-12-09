@@ -32,6 +32,8 @@ export interface AppElements {
   player: HTMLElement;
   overlay: HTMLElement;
   live: HTMLElement;
+  loading: HTMLElement;
+  loadingText: HTMLElement;
   hud: HTMLElement;
   hudLabel: HTMLElement;
   hudClock: HTMLElement;
@@ -148,10 +150,12 @@ export class App {
           (info ? `  ${info.codec} ${info.width}x${info.height}` : "");
         this.log(`${this.streamLabel()}: ${line}`);
         this.onNote?.(line);
+        this.setLoading(false);
         this.onFirstFrame?.();
       },
       onError: (message) => {
         this.log(`${this.streamLabel()}: ERROR ${message}`);
+        this.setLoading(false);
         this.onNote?.(`error: ${message}`);
       },
       onEnded: (reason) => this.streamEnded(reason),
@@ -229,6 +233,7 @@ export class App {
       this.showMessage();
       return;
     }
+    this.setLoading(true);
     this.streams = [
       payload.stream,
       ...this.streams.filter((s) => s.url !== payload.stream.url),
@@ -288,6 +293,7 @@ export class App {
     this.el.helpButton.textContent = this.text.help;
     this.el.exitButton.textContent = this.text.exit;
     this.el.live.textContent = this.text.live;
+    this.el.loadingText.textContent = this.text.loadingCamera;
   }
 
   /** Name the SmartThings-style control hints in the UI language. */
@@ -459,6 +465,7 @@ export class App {
     // hud: false from HA shows only the picture until a key is pressed.
     const clean = stream.hud === false;
     document.body.classList.toggle("clean", clean);
+    this.el.live.hidden = stream.live === false;
     this.el.hudLabel.textContent = stream.label ?? "";
     if (clean) clearTimeout(this.hudTimer);
     else this.showHud(stream.label ?? "");
@@ -492,7 +499,13 @@ export class App {
     }, STREAM_END_GRACE_MS);
   }
 
+  /** The "Loading camera" spinner, from the request until the first picture. */
+  private setLoading(on: boolean): void {
+    this.el.loading.hidden = !on;
+  }
+
   private showHome(): void {
+    this.setLoading(false);
     this.active?.stop();
     this.leaveScreen();
     this.active = undefined;

@@ -467,3 +467,49 @@ provisioning-session kick together give a working local OCF cloud that serves th
 and reconnecting every ~2 s for as long as the server is up (the reconnect storm of 14.3 is unchanged). If you
 don't want the TV pointed at the local cloud, clear `cis` (or leave the server down) — the TV falls back to
 failing cloud connects.
+
+## 15. SmartThings "Reset device?" (captured 2026-12-09 from the phone, QN800C)
+
+Sequence seen in `adb logcat` of SmartThings 1.8.54.23 when it adds a TV that another owner holds:
+
+1. Dialog "Reset device?" -> user taps Reset -> app goes to RESET_CONFIRM_GUIDE ("press OK on the TV").
+2. **Plain CoAP (no DTLS), IPv6 link-local, CON POST** to
+   `/sec/provisioninginfo?if=oic.if.a;rt=x.com.samsung.provisioninginfo`, 37-byte CBOR body
+   (`nativeSendResetProvisioningInfo`). The app does not log the body.
+3. The TV shows a confirm popup. When the user presses OK on the TV, the TV answers **2.04** with a
+   37-byte CBOR body, 5 s after the request here, and resets its own OCF ownership.
+4. The app GETs `/sec/provisioninginfo` (error code 0), shows "Account reset complete", then starts a
+   normal Random-PIN ownership transfer (`doxm` Owned status 0 -> "Ownership transfer was successfully completed").
+
+Body, **verified live 2026-12-09** (sent from a PC to the QN800C): a CBOR indefinite map
+`bf 78 20 "x.com.samsung.provisioning.reset" f5 ff` (37 bytes, the size SmartThings sent), CoAP content-format 60,
+plain CON POST to `/sec/provisioninginfo?if=oic.if.a;rt=x.com.samsung.provisioninginfo`. The TV shows a popup,
+sends an empty ACK, and after OK sends a separate CON 2.04 echoing the body (from another source port than 5683,
+match it by token and ACK it). Afterwards `doxm` reads `owned: false`, owners all zero, `oxmsel` 0.
+A GET of `/sec/provisioninginfo` lists the property (`...reset` = false) on this TV; not yet checked on Tizen 4 or the 2020 Frame.
+Implemented as `reset_tv()` in `aiosamstream/ocf/onboard.py` and the "Reset the TV's owner" step in the config and options flows.
+
+Why "Onboarding device is not available" earlier: the TV's BLE advert carried no OOB-OCF flag while HA
+owned it with a finished easysetup, so SmartThings hid it. Re-onboarding from HA left it in a state
+whose advert did offer setup, and then SmartThings offered the reset.
+
+## 16. Light and sound sensor switches (captured 2026-12-09, SmartThings TV plugin, QN800C)
+
+From `adb logcat` (the plugin logs its own JS in clear text; no proxy needed).
+
+- Read state: `GET /oic/route/<tv-uuid>/sensor/state/vs/0` (the phone talks to the cloud route, not the TV) returns
+  `{"rt":["x.com.samsung.vd.sensorStates"],"x.com.samsung.vd.sensorType":[{"name":"Light","deviceId":"","enabled":false},
+  {"name":"SoundRecognition","deviceId":"","enabled":false},{"name":"CameraMotion","deviceId":"","enabled":false}]}`.
+- Switch on: `POST /sensor/state/vs/0 {"name":"Light","status":true}` (same body shape for `SoundRecognition`).
+- 0.8 s later the TV's representation of that resource shows the sensor with a `deviceId`
+  (`{"name":"Light","deviceId":"a8c3ec8a-...","enabled":true}`): a **child cloud device** was created for it, and the phone
+  found it 50 ms after that. So the `deviceId` is issued by the cloud side, not by the TV.
+- Child devices: light = `x.com.st.d.sensor.light`, resources `/light/sensor/brightness/vs/0`, `/sec/sensor/switch/binary`,
+  `/sec/sensor/parent/category`, `/oic/d`, `/oic/p`. Sound = `x.com.st.d.sensor.sound`, `/sound/detection/vs/0` plus the same
+  switch/category/d/p. The reading is the capability `relativeBrightness` (range 1 to 4: 1 = Night) and `illuminanceMeasurement`.
+- **Local control, verified live 2026-12-09:** `POST /sensor/state/vs/0` with the sensor's own entry,
+  `{"x.com.samsung.vd.sensorType":[{"name":"Light","enabled":true,"deviceId":""}]}`, flips that sensor (read back
+  true/false, others untouched; also `SoundRecognition`). The SmartThings body `{"name","status"}` and a fake
+  `deviceId` are answered 2.04 and ignored. `deviceId` stays empty: the child cloud device is SmartThings'
+  business, the TV's own switch is what the app reads. `/childdevices/lifecycle` is empty and `/x.com.samsung/device/slaves`
+  is 4.04 on the TV, so there was nothing to register.

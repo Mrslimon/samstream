@@ -80,8 +80,9 @@
       },
       "local_control_owned": {
         "title": "The TV is still linked to SmartThings",
-        "description": "{name} already has an owner, so it will not show a PIN. This happens while the TV is added in the SmartThings app (on any phone or account).\n\n1. In the SmartThings app, open the TV, select ⋮ → **Edit** → **Delete**.\n2. Keep the TV on, then select **Try again**.\n\nIf it still shows no PIN, on the TV open Settings → Support → Device Care → Self Diagnosis → **Reset Smart Hub**, then try again.",
+        "description": "{name} already has an owner, so it will not show a PIN. Usually it is added in the SmartThings app (on any phone or account), or an earlier setup in Home Assistant was never removed.\n\nThe quickest fix is **Reset the TV's owner**: the TV shows a message and you press OK with its remote.\n\nOr remove the TV yourself in the SmartThings app (open the TV, select ⋮ → **Edit** → **Delete**), keep it on, then select **Try again**.",
         "menu_options": {
+          "local_control_reset": "Reset the TV's owner (press OK on the TV)",
           "local_control_connect": "Try again",
           "local_control_skip": "Finish now (set up local control later in Configure)"
         }
@@ -112,12 +113,25 @@
         "data": {
           "set_up_ip_control": "Set up IP Control"
         }
+      },
+      "local_control_reset": {
+        "title": "Reset the TV's owner?",
+        "description": "This tells {name} to forget its current owner, the same as **Reset device?** in the SmartThings app.\n\n- The TV shows a message. **Press OK on the TV with its remote.**\n- Whoever owns the TV now (SmartThings, or an earlier Home Assistant setup) loses it. If you use it in SmartThings, add it there again afterwards.\n\nSelect **Submit** to send the reset."
+      },
+      "local_control_reset_failed": {
+        "title": "The reset did not finish",
+        "description": "{name} did not finish the reset.\n\n**What happened:** {error}\n\nThe usual reasons: OK was not pressed on the TV in time, the TV is off or asleep, or this model does not offer the reset. In that case remove the TV in the SmartThings app instead.",
+        "menu_options": {
+          "local_control_reset": "Try the reset again",
+          "local_control_connect": "Try again"
+        }
       }
     },
     "progress": {
       "wait_for_allow": "![Pairing the TV with Home Assistant](/samstream_files/animations/connecting.svg)\n\nLook at {name}: a message asks whether to allow \"Home Assistant Samstream\". Choose **Allow** with the remote. Waiting up to 60 seconds.",
       "onboarding": "![Connecting](/samstream_files/animations/loading.svg)\n\nSetting up {name} and waiting for it to connect to Home Assistant. This can take up to a minute.",
-      "ip_control_allow": "![](/samstream_files/animations/connecting.svg)\n\nSelect **Allow** on {name} now."
+      "ip_control_allow": "![](/samstream_files/animations/connecting.svg)\n\nSelect **Allow** on {name} now.",
+      "resetting": "![Resetting](/samstream_files/animations/connecting.svg)\n\n**Press OK on {name} now.** A message is on the TV screen. Waiting up to 90 seconds."
     },
     "error": {
       "cannot_connect": "Cannot reach the TV. Check that it is on and that the IP address is correct.",
@@ -272,7 +286,8 @@
         "menu_options": {
           "local_control_settings": "Set up local control",
           "local_control_release": "Turn off and hand the TV back to SmartThings",
-          "local_control_reconnect": "Reconnect the TV"
+          "local_control_reconnect": "Reconnect the TV",
+          "local_control_reset": "Reset the TV's owner (press OK on the TV)"
         }
       },
       "local_control_settings": {
@@ -326,8 +341,9 @@
       },
       "local_control_owned": {
         "title": "The TV is still linked to SmartThings",
-        "description": "{name} already has an owner, so it will not show a PIN. This happens while the TV is added in the SmartThings app (on any phone or account).\n\n1. In the SmartThings app, open the TV, select ⋮ → **Edit** → **Delete**.\n2. Keep the TV on, then select **Try again**.\n\nIf it still shows no PIN, on the TV open Settings → Support → Device Care → Self Diagnosis → **Reset Smart Hub**, then try again.",
+        "description": "{name} already has an owner, so it will not show a PIN. Usually it is added in the SmartThings app (on any phone or account), or an earlier setup in Home Assistant was never removed.\n\nThe quickest fix is **Reset the TV's owner**: the TV shows a message and you press OK with its remote.\n\nOr remove the TV yourself in the SmartThings app (open the TV, select ⋮ → **Edit** → **Delete**), keep it on, then select **Try again**.",
         "menu_options": {
+          "local_control_reset": "Reset the TV's owner (press OK on the TV)",
           "local_control_connect": "Try again",
           "local_control_settings": "Change the cloud settings"
         }
@@ -380,6 +396,18 @@
           "ip_control_pair": "Pair now (the TV asks you to allow it)",
           "ip_control_off": "Turn IP Control off"
         }
+      },
+      "local_control_reset": {
+        "title": "Reset the TV's owner?",
+        "description": "This tells {name} to forget its current owner, the same as **Reset device?** in the SmartThings app.\n\n- The TV shows a message. **Press OK on the TV with its remote.**\n- Whoever owns the TV now (SmartThings, or an earlier Home Assistant setup) loses it. If you use it in SmartThings, add it there again afterwards.\n\nSelect **Submit** to send the reset."
+      },
+      "local_control_reset_failed": {
+        "title": "The reset did not finish",
+        "description": "{name} did not finish the reset.\n\n**What happened:** {error}\n\nThe usual reasons: OK was not pressed on the TV in time, the TV is off or asleep, or this model does not offer the reset. In that case remove the TV in the SmartThings app instead.",
+        "menu_options": {
+          "local_control_reset": "Try the reset again",
+          "local_control_connect": "Try again"
+        }
       }
     },
     "error": {
@@ -407,7 +435,8 @@
       "samsung_sign_in": "On a computer on your network that has a browser and Node.js, run:\n\n`{command}`\n\nIt opens the Samsung sign-in page. Sign in with your Samsung account; this screen continues by itself. The code works once and expires in 10 minutes.",
       "onboarding": "![Connecting](/samstream_files/animations/loading.svg)\n\nSetting up {name} and waiting for it to connect to Home Assistant. This can take up to a minute.",
       "reconnecting": "![Reconnecting](/samstream_files/animations/connecting.svg)\n\nRestarting the SmartThings service on {name}. When the TV asks whether to allow the reconnect, choose **Allow**. Waiting up to two minutes.",
-      "ip_control_allow": "![](/samstream_files/animations/connecting.svg)\n\nSelect **Allow** on {name} now."
+      "ip_control_allow": "![](/samstream_files/animations/connecting.svg)\n\nSelect **Allow** on {name} now.",
+      "resetting": "![Resetting](/samstream_files/animations/connecting.svg)\n\n**Press OK on {name} now.** A message is on the TV screen. Waiting up to 90 seconds."
     },
     "abort": {
       "signing_ready": "App signing is ready: {status}. Use the Install Samstream app button on the TV device.",
@@ -474,7 +503,7 @@
         "name": "Ambient light"
       },
       "sound_detected": {
-        "name": "Sound detected"
+        "name": "Dog bark detected"
       },
       "remote_battery": {
         "name": "Remote battery"
@@ -571,6 +600,12 @@
     "switch": {
       "art_mode": {
         "name": "Art Mode"
+      },
+      "light_sensor": {
+        "name": "Light sensor"
+      },
+      "sound_sensor": {
+        "name": "Dog bark detection"
       }
     },
     "notify": {
@@ -756,6 +791,10 @@
         "hud": {
           "name": "Show controls",
           "description": "Turn off to show only the picture, without the LIVE badge, clock or remote hints, when the camera opens full screen. A key press on the remote brings them back. On by default."
+        },
+        "live_badge": {
+          "name": "Show LIVE label",
+          "description": "Turn off to hide the LIVE label, and keep the camera name and clock. On by default."
         }
       }
     },
@@ -798,6 +837,10 @@
         "hud": {
           "name": "Show controls",
           "description": "Turn off to show only the picture, without the LIVE badge, clock or remote hints. A key press on the remote brings them back."
+        },
+        "live_badge": {
+          "name": "Show LIVE label",
+          "description": "Turn off to hide the LIVE label, and keep the camera name and clock. On by default."
         }
       }
     },

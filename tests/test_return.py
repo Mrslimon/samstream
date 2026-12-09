@@ -566,6 +566,21 @@ async def test_grid_publishes_one_tiled_stream(
     watching_youtube.launch_app.assert_awaited_once_with(SAMSTREAM_APP_ID)
 
 
+async def test_grid_can_hide_only_the_live_label(
+    hass: HomeAssistant, watching_youtube: MagicMock
+) -> None:
+    """`live_badge: false` becomes `live: false` for the TV app, and only that (#25)."""
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    for given, expected in ((False, False), (None, None)):
+        data = {"entity_id": TV, "cameras": ["camera.gate", "camera.yard"]}
+        if given is not None:
+            data["live_badge"] = given
+        await hass.services.async_call(DOMAIN, "play_grid", data, blocking=True)
+        stream = session_answer(hass, entry, 0)["command"]["stream"]
+        assert stream.get("live") is expected
+        assert "hud" not in stream  # the badge only, not the clock or hints
+
+
 @pytest.mark.parametrize(
     "cameras",
     [
@@ -595,3 +610,76 @@ async def test_grid_sound_camera_must_be_in_the_grid(hass: HomeAssistant) -> Non
             },
             blocking=True,
         )
+
+
+def _ip_reports(hass: HomeAssistant, value: str) -> MagicMock:
+    """IP Control is paired and the poll last read `value` as the input."""
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    coordinator = entry.runtime_data.coordinator
+    coordinator.ip_control = MagicMock()
+    coordinator.ip_control.select_input = AsyncMock()
+    coordinator.async_set_updated_data(replace(coordinator.data, ip_input=value))
+    return coordinator.ip_control
+
+
+@pytest.mark.parametrize("leave", ["stop", "back", "timer"])
+async def test_ip_control_hdmi_is_the_screen_to_return_to(
+    hass: HomeAssistant, watching_youtube: MagicMock, leave: str
+) -> None:
+    """Without local control, an HDMI input read over IP Control comes back (#29).
+
+    REST still names the last app (YouTube) as visible, so it must not be paused
+    or relaunched.
+    """
+    tv = watching_youtube
+    ip = _ip_reports(hass, "HDMI2")
+    await play(hass, duration=30)
+    assert keys(tv) == []  # nothing paused
+    with patch(SLEEP, AsyncMock()):
+        if leave == "stop":
+            await stop(hass)
+        elif leave == "back":
+            closed(hass)
+        else:
+            later(hass, 120)
+        await hass.async_block_till_done()
+    ip.select_input.assert_awaited_once_with("HDMI2")
+    assert keys(tv) == []  # no Play either
+    assert tv.launch_app.await_args_list[-1].args[0] == SAMSTREAM_APP_ID
+
+
+async def test_ip_control_tv_means_home_or_an_app_so_nothing_is_switched(
+    hass: HomeAssistant, watching_youtube: MagicMock
+) -> None:
+    """IP Control reads "TV" on Home, Live TV and apps (QN800C): the app comes back."""
+    tv = watching_youtube
+    ip = _ip_reports(hass, "TV")
+    await play(hass)
+    await stop(hass)
+    ip.select_input.assert_not_awaited()
+    assert keys(tv) == ["KEY_PAUSE", "KEY_PLAY"]
+    tv.launch_app.assert_awaited_with(YOUTUBE.app_id)
+
+
+@pytest.mark.parametrize("leave", ["stop", "back"])
+async def test_local_control_decides_when_it_is_on(
+    hass: HomeAssistant, watching_youtube: MagicMock, leave: str
+) -> None:
+    """Home under local control stays Home, whatever IP Control still says."""
+    tv = watching_youtube
+    tv.foreground_app = AsyncMock(return_value=None)
+    ip = _ip_reports(hass, "HDMI2")
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    home = SimpleNamespace(
+        art_mode=False, content_input="webapp", input_source=None, app_id=None
+    )
+    with patch.object(entry.runtime_data.coordinator, "ocf_state", return_value=home):
+        await play(hass)
+        with patch(SLEEP, AsyncMock()):
+            if leave == "stop":
+                await stop(hass)
+            else:
+                closed(hass)
+            await hass.async_block_till_done()
+    ip.select_input.assert_not_awaited()
+    assert keys(tv) == []

@@ -177,6 +177,10 @@ play_stream:
       default: true
       selector:
         boolean:
+    live_badge:
+      default: true
+      selector:
+        boolean:
 
 play_grid:
   target:
@@ -232,6 +236,10 @@ play_grid:
       selector:
         boolean:
     hud:
+      default: true
+      selector:
+        boolean:
+    live_badge:
       default: true
       selector:
         boolean:

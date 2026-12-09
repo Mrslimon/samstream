@@ -30,6 +30,7 @@ from aiosamstream.ocf import (
     load_identity,
     onboard_tv,
     release_tv,
+    reset_tv,
     trigger_pin,
 )
 from aiosamstream.samsung_cert import (
@@ -176,6 +177,8 @@ TV_PIN = re.compile(r"[0-9]{4,8}")
 RECONNECT_WAIT = 30
 RESTART_SETTLE = 3
 RECONNECT_ALLOW_WAIT = 120
+# After a reset, let the TV settle before asking it for a PIN.
+RESET_SETTLE = 3
 
 STEP_USER_DATA_SCHEMA = vol.Schema({vol.Required(CONF_HOST): str})
 
@@ -197,6 +200,7 @@ class _LocalControlSteps(ConfigEntryBaseFlow):
         self._ocf_port: int | None = None
         self._ocf_device_uuid: str | None = None
         self._lc_error = ""  # the last onboarding error, shown on the failed screen
+        self._reset_task: asyncio.Task[str] | None = None
 
     def _lc_host(self) -> str:
         raise NotImplementedError
@@ -467,12 +471,92 @@ class _LocalControlSteps(ConfigEntryBaseFlow):
         self._ocf_port = None
         return self.async_show_menu(
             step_id="local_control_owned",
-            menu_options=[
-                option
-                for option in self._lc_trouble_menu()
-                if option != "local_control_lan"  # the helper hits the same wall
-            ],
+            menu_options=self._lc_owned_menu(),
             description_placeholders={"name": self._lc_name()},
+        )
+
+    def _lc_owned_menu(self) -> list[str]:
+        # The reset comes first: it is the way out. The LAN helper hits the
+        # same wall, so it is left out.
+        return [
+            "local_control_reset",
+            *(o for o in self._lc_trouble_menu() if o != "local_control_lan"),
+        ]
+
+    async def async_step_local_control_reset(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask first: the reset takes the TV away from whoever owns it now."""
+        if user_input is None:
+            return self.async_show_form(
+                step_id="local_control_reset",
+                data_schema=vol.Schema({}),
+                description_placeholders={"name": self._lc_name()},
+                last_step=False,
+            )
+        self._reset_task = None
+        return await self.async_step_local_control_reset_wait()
+
+    async def async_step_local_control_reset_wait(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Send the reset and wait for OK on the TV."""
+        if self._reset_task is None:
+            self._reset_task = self.hass.async_create_task(self._run_reset())
+        if not self._reset_task.done():
+            return self.async_show_progress(
+                step_id="local_control_reset_wait",
+                progress_action="resetting",
+                progress_task=self._reset_task,
+                description_placeholders={"name": self._lc_name()},
+            )
+        outcome = self._reset_task.result()
+        self._reset_task = None
+        return self.async_show_progress_done(
+            next_step_id=f"local_control_reset_{outcome}"
+        )
+
+    async def _run_reset(self) -> str:
+        """Reset the TV's owner; "done" or "failed" (the reason is in _lc_error)."""
+        try:
+            await self.hass.async_add_executor_job(reset_tv, self._lc_host())
+        except OcfError as err:
+            _LOGGER.warning(
+                "Local control: reset of %s failed: %s", self._lc_host(), err
+            )
+            self._lc_error = str(err)
+            return "failed"
+        # Whatever this Home Assistant held for the TV is stale now.
+        self._lc_store(
+            {
+                CONF_OCF_OWNER_PSK: None,
+                CONF_OCF_DEVICE_UUID: None,
+                CONF_OCF_SECURE_PORT: None,
+            }
+        )
+        # Let the TV settle before it is asked for a PIN again.
+        await asyncio.sleep(RESET_SETTLE)
+        return "done"
+
+    async def async_step_local_control_reset_done(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask the now unowned TV for a PIN, the normal way."""
+        self._ocf_port = None
+        self._lc_error = ""
+        return await self.async_step_local_control_connect()
+
+    async def async_step_local_control_reset_failed(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Say why the reset did not go through, and offer another try."""
+        return self.async_show_menu(
+            step_id="local_control_reset_failed",
+            menu_options=["local_control_reset", "local_control_connect"],
+            description_placeholders={
+                "name": self._lc_name(),
+                "error": self._lc_error or "the TV did not answer",
+            },
         )
 
     async def async_step_local_control_trouble(
@@ -1261,6 +1345,7 @@ class SamstreamOptionsFlow(_LocalControlSteps, _IpControlSteps, OptionsFlow):
         menu = ["local_control_settings"]
         if self.config_entry.options.get(CONF_OCF):
             menu += ["local_control_reconnect", "local_control_release"]
+        menu.append("local_control_reset")
         return self.async_show_menu(step_id="local_control", menu_options=menu)
 
     async def async_step_local_control_settings(

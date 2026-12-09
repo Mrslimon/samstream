@@ -63,8 +63,11 @@ _LOGGER = logging.getLogger(__name__)
 IP_CONTROL_POLL_TIMEOUT = 3
 IP_CONTROL_RETRY = 60
 
-# A TV that has not named its inputs is asked again after this long.
+# A TV that has not named its inputs is asked again after this long, but only a
+# few times in a row: every ask can put an "Allow" pop-up on a TV that has lost its
+# pairing (issues #33 and #11). The Sources button still asks, whenever pressed.
 SOURCES_RETRY_SECONDS = 300
+SOURCES_MAX_FAILURES = 3
 # Lines kept in the contact log (the same line repeated counts as one).
 CONTACT_LOG_SIZE = 200
 
@@ -167,6 +170,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         # The inputs the TV lists, under the names it shows (read once per power-on).
         self.sources: tuple[TvSource, ...] = ()
         self._sources_tried_at = 0.0
+        self._sources_failures = 0
         self._reading_sources = False
         self.settings_refreshed: datetime | None = None
 
@@ -194,9 +198,14 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             return
         now = time.monotonic()
         came_on = previous is None or not previous.is_on
-        # A TV that never answers is not asked again for five minutes.
-        if came_on or (
-            not self.sources and now - self._sources_tried_at > SOURCES_RETRY_SECONDS
+        # A TV that never answers is not asked again for five minutes, and not
+        # at all after a few failures in a row (the Sources button still asks).
+        if self._sources_failures < SOURCES_MAX_FAILURES and (
+            came_on
+            or (
+                not self.sources
+                and now - self._sources_tried_at > SOURCES_RETRY_SECONDS
+            )
         ):
             self._reading_sources = True
             self.config_entry.async_create_background_task(
@@ -210,8 +219,10 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         try:
             self.sources = await self.tv.read_sources()
         except SamstreamError as err:
+            self._sources_failures += 1
             _LOGGER.debug("No input names from %s: %s", self.config_entry.title, err)
         else:
+            self._sources_failures = 0
             self.async_update_listeners()
         finally:
             self._reading_sources = False

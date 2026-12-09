@@ -208,6 +208,7 @@ async def test_play_camera_fit_and_no_hud(
                 "camera": "camera.door",
                 "fit": "cover",
                 "hud": False,
+                "live_badge": False,
             },
             blocking=True,
         )
@@ -215,6 +216,7 @@ async def test_play_camera_fit_and_no_hud(
     stream = launched_payload(hass, mock_tv)["stream"]
     assert stream["fit"] == "cover"
     assert stream["hud"] is False
+    assert stream["live"] is False  # only the LIVE label hidden: option #25
 
 
 async def test_play_camera_rejects_unknown_fit(

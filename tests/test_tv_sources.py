@@ -9,6 +9,7 @@ from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant
 
 from custom_components.samstream.const import DOMAIN
+from custom_components.samstream.coordinator import SOURCES_MAX_FAILURES
 
 TV = "media_player.65_neo_qled_8k"
 PC = TvSource("s/source.layer.hdmi@HDMI1", "PC", current=True, powered=True)
@@ -60,6 +61,26 @@ async def test_unreadable_names_keep_the_fixed_list(
         blocking=True,
     )
     mock_tv.send_keys.assert_awaited_once_with(["KEY_HDMI1"])
+
+
+async def test_a_tv_that_never_answers_is_asked_only_a_few_times(
+    hass: HomeAssistant, mock_entry: object, mock_tv: MagicMock
+) -> None:
+    """Each ask can put an Allow pop-up on a TV that lost its pairing (#33, #11)."""
+    mock_tv.read_sources.side_effect = SamstreamError("no")
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = mock_entry.runtime_data.coordinator
+    assert mock_tv.read_sources.await_count == 1
+    for _ in range(SOURCES_MAX_FAILURES + 3):  # TV off and on again, and again
+        coordinator._sources_tried_at = 0.0  # noqa: SLF001
+        await coordinator._async_update_data()  # noqa: SLF001
+        await hass.async_block_till_done()
+    assert mock_tv.read_sources.await_count <= SOURCES_MAX_FAILURES
+    # The Sources button still asks, and a good answer starts it all again.
+    mock_tv.read_sources.side_effect = None
+    mock_tv.read_sources.return_value = (PC,)
+    assert await coordinator.async_refresh_sources() == (PC,)
 
 
 @pytest.mark.usefixtures("setup_entry")

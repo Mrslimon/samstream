@@ -283,3 +283,105 @@ def test_release_is_not_reported_while_the_tv_still_has_an_owner(
         onboard.release_tv("192.0.2.1", "obt", "00" * 16, 44071)
     monkeypatch.setattr(onboard, "_is_unowned", lambda _ip: True)
     onboard.release_tv("192.0.2.1", "obt", "00" * 16, 44071)  # confirmed: no error
+
+
+class _FakeSocket:
+    """A UDP socket that replays datagrams and records what was sent."""
+
+    def __init__(self, replies: list[tuple[bytes, tuple[str, int]]]) -> None:
+        self.replies = replies
+        self.sent: list[tuple[bytes, tuple[str, int]]] = []
+
+    def settimeout(self, _t: float) -> None: ...
+
+    def close(self) -> None: ...
+
+    def sendto(self, data: bytes, addr: tuple[str, int]) -> None:
+        self.sent.append((data, addr))
+
+    def recvfrom(self, _n: int) -> tuple[bytes, tuple[str, int]]:
+        if not self.replies:
+            raise TimeoutError
+        return self.replies.pop(0)
+
+
+_TOKEN = bytes([7] * 8)
+_PEER = ("192.0.2.1", 5683)
+
+
+def _reset_env(monkeypatch: pytest.MonkeyPatch, sock: _FakeSocket) -> None:
+    monkeypatch.setattr(onboard, "discover", lambda _ip: (44071, "uuid"))
+    monkeypatch.setattr(onboard, "_tv_supports_reset", lambda _ip: True)
+    monkeypatch.setattr(onboard.socket, "socket", lambda *_a: sock)
+    monkeypatch.setattr(onboard.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(onboard.os, "urandom", lambda n: bytes([7] * n))
+    onboard._REPLY_PORTS.clear()  # noqa: SLF001
+
+
+def _coap(msg_type: int, code: int, mid: bytes, token: bytes) -> bytes:
+    return bytes([0x40 | msg_type << 4 | len(token), code]) + mid + token
+
+
+def test_reset_sends_the_captured_body_and_acknowledges_the_late_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ack = _coap(2, 0, bytes([7, 7]), b"")  # the empty ACK comes first
+    answer = _coap(0, 0x44, bytes([1, 2]), _TOKEN)  # then a CON 2.04, other port
+    sock = _FakeSocket([(ack, _PEER), (answer, ("192.0.2.1", 45907))])
+    _reset_env(monkeypatch, sock)
+    monkeypatch.setattr(onboard, "_is_unowned", lambda _ip: True)
+    onboard.reset_tv("192.0.2.1", timeout=5)
+    request, addr = sock.sent[0]
+    assert addr == _PEER
+    assert len(onboard._RESET_BODY) == 37  # noqa: SLF001
+    assert request.endswith(bytes([0xFF]) + onboard._RESET_BODY)  # noqa: SLF001
+    # the late CON reply is acknowledged to the port it came from
+    assert sock.sent[-1] == (bytes([0x60, 0, 1, 2]), ("192.0.2.1", 45907))
+    assert len(sock.sent) == 2  # one request: a second would be a second popup
+
+
+def test_reset_raises_when_the_tv_never_answers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _reset_env(monkeypatch, _FakeSocket([]))
+    with pytest.raises(OcfOnboardError, match="did not answer"):
+        onboard.reset_tv("192.0.2.1", timeout=1)
+
+
+def test_reset_raises_when_ok_is_never_pressed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ack = _coap(2, 0, bytes([7, 7]), b"")
+    _reset_env(monkeypatch, _FakeSocket([(ack, _PEER)]))
+    with pytest.raises(OcfOnboardError, match="OK pressed"):
+        onboard.reset_tv("192.0.2.1", timeout=0.01)
+
+
+def test_reset_raises_when_the_tv_still_has_an_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answer = _coap(0, 0x44, bytes([1, 2]), _TOKEN)
+    _reset_env(monkeypatch, _FakeSocket([(answer, _PEER)]))
+    monkeypatch.setattr(onboard, "_is_unowned", lambda _ip: False)
+    with pytest.raises(OcfOnboardError, match="still reports an owner"):
+        onboard.reset_tv("192.0.2.1", timeout=5)
+
+
+def test_reset_is_refused_for_a_tv_that_lacks_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sock = _FakeSocket([])
+    _reset_env(monkeypatch, sock)
+    monkeypatch.setattr(onboard, "_tv_supports_reset", lambda _ip: False)
+    with pytest.raises(OcfOnboardError, match="does not offer the reset"):
+        onboard.reset_tv("192.0.2.1")
+    assert not sock.sent  # nothing was sent
+
+
+def test_reset_support_is_unknown_when_the_tv_refuses_the_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The 2024 Frame answers the provisioning read 4.00 but takes the reset.
+    refused = onboard._parse_coap(_coap(2, 0x80, bytes([1, 2]), b""))  # noqa: SLF001
+    monkeypatch.setattr(onboard, "_plain_request", lambda *_a: refused)
+    assert onboard._tv_supports_reset("192.0.2.1")  # noqa: SLF001

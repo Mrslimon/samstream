@@ -14,6 +14,8 @@ export interface CameraStream {
   fit?: FitMode;
   /** false: no LIVE badge, clock or remote hints until a key is pressed (play_stream `hud`). */
   hud?: boolean;
+  /** false: hide only the LIVE label (play_stream and play_grid `live_badge`). */
+  live?: boolean;
 }
 
 /** Keep only well-formed entries (anything else dropped, not the whole list). */

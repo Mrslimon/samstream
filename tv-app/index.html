@@ -51,6 +51,13 @@
       <span class="version" id="version"></span>
     </main>
 
+    <!-- Over everything from the moment a camera is asked for until its first
+         picture, so the viewer sees the TV working, not a black screen. -->
+    <div id="loading" hidden>
+      <span class="spinner" aria-hidden="true"></span>
+      <span id="loading-text"></span>
+    </div>
+
     <section id="player" hidden>
       <!-- Top scrim: camera name on one side, LIVE badge and clock on the other,
            the way the SmartThings camera view presents a live feed. -->

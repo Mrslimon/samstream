@@ -41,7 +41,7 @@
   --well: #121a23;
   --ink: #f5f8fb;
   --ink-soft: #dbe3ec;
-  --muted: #9aa7b4;
+  --muted: #c8d2dc;
   --accent: #5cc8ff;
   --accent-soft: rgba(92, 200, 255, 0.18);
   --on-accent: #04202e;
@@ -248,7 +248,7 @@ h1 {
   margin: 0;
   font-weight: 400;
   font-size: 32px;
-  color: var(--muted);
+  color: var(--ink-soft);
 }
 
 /* ---- Bottom action bar ------------------------------------------------- */
@@ -1068,4 +1068,37 @@ html[lang="en"] .cam-close-hint {
 body.clean #hud,
 body.clean #cam-controls {
   display: none;
+}
+
+/* "Loading camera": a spinner and the words, over the black that hides the
+   welcome screen until the first picture. */
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+  color: #fff;
+  font-size: 40px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.spinner {
+  width: 96px;
+  height: 96px;
+  box-sizing: border-box;
+  border: 9px solid rgba(255, 255, 255, 0.22);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }

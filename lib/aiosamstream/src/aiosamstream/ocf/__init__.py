@@ -23,6 +23,7 @@ from .onboard import (
     encode_credential,
     onboard_tv,
     release_tv,
+    reset_tv,
     trigger_pin,
 )
 from .state import OcfTvState
@@ -46,6 +47,7 @@ __all__ = [
     "load_identity",
     "onboard_tv",
     "release_tv",
+    "reset_tv",
     "server_ssl_context",
     "trigger_pin",
 ]

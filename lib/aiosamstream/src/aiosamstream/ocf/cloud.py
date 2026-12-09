@@ -442,6 +442,17 @@ class CloudDevice:
         code, _ = await self.request(POST, href, body)
         return code
 
+    async def set_sensor(self, name: str, *, enabled: bool) -> int:
+        """Switch one of the TV's sensors: "Light" or "SoundRecognition".
+
+        The TV takes the sensor's own entry (docs section 16): the SmartThings
+        app's `{"name", "status"}` body is only accepted through its cloud route.
+        """
+        entry = {"name": name, "enabled": enabled, "deviceId": ""}
+        return await self.post(
+            "/sensor/state/vs/0", {"x.com.samsung.vd.sensorType": [entry]}
+        )
+
     async def set_power(self, *, on: bool) -> int:
         """Turn the screen on or off (`oic.r.switch.binary`)."""
         return await self.post(SWITCH, {"value": on})

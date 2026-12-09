@@ -186,6 +186,8 @@ class _Interruption:
     ocf_input: str | None = None
     # A Frame was in Art Mode: closing the app lands on Home, so go back to it.
     art_mode: bool = False
+    # The HDMI input IP Control reported under Samstream, without local control.
+    ip_input: str | None = None
 
 
 @dataclass
@@ -857,6 +859,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         corner_in_art_mode: bool | None = None,
         fit: str | None = None,
         hud: bool = True,
+        live_badge: bool = True,
         tv_corner: str | None = None,
     ) -> None:
         """Show a camera on the TV (the `play_stream` action).
@@ -998,6 +1001,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                     # Only when asked for: the default payload stays as it was.
                     **({"fit": fit} if fit else {}),
                     **({} if hud else {"hud": False}),
+                    **({} if live_badge else {"live": False}),
                 },
                 "message": message or "",
                 **text,
@@ -1022,6 +1026,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         duration: float | None = None,
         return_to_previous: bool = True,
         hud: bool = True,
+        live_badge: bool = True,
     ) -> None:
         """Show two to four cameras at once, tiled in one picture (`play_grid`).
 
@@ -1087,6 +1092,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                     "url": stream_url,
                     "type": "mse",
                     **({} if hud else {"hud": False}),
+                    **({} if live_badge else {"live": False}),
                 },
                 "message": message or "",
                 "text_position": options.get(CONF_TEXT_POSITION, DEFAULT_TEXT_POSITION),
@@ -1477,9 +1483,26 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 _LOGGER.debug("Could not select the input over local control: %s", err)
             else:
                 return
-        if key := source_key(interruption.ocf_input):
+        if interruption.ip_input:
+            await asyncio.sleep(INPUT_DELAY_SECONDS)
+            if await self._async_ip_select(interruption.ip_input):
+                return
+        if key := source_key(interruption.ocf_input or interruption.ip_input):
             with contextlib.suppress(SamstreamError):
                 await self.coordinator.tv.send_keys([key])
+
+    def _ip_hdmi_on_screen(self) -> str | None:
+        """Return the HDMI input IP Control last reported, only without local control.
+
+        Local control says more (Home, an app, Live TV), so it decides when it
+        is on. The poll's own answer is used: asking again would hold up the
+        camera. IP Control names an HDMI only on that input (read on a 2023
+        QN800C: "TV" on Home, Live TV and an app).
+        """
+        if self.coordinator.ocf_state() is not None:
+            return None
+        value = self.coordinator.data.ip_input
+        return value if value and value.startswith("HDMI") else None
 
     def _ocf_on_input(self) -> OcfTvState | None:
         """Return the TV's report if it has an input on screen (Live TV, HDMI)."""
@@ -1513,6 +1536,13 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 previous_app=None,
                 return_to_previous=pause,
                 ocf_input=ocf.input_source,
+            )
+        if (hdmi := self._ip_hdmi_on_screen()) is not None:
+            # Same as above for a TV that only IP Control can read: the REST
+            # `visible` flag would name the last app, and closing Samstream lands
+            # on TV Plus (issue #29).
+            return _Interruption(
+                was_on=True, previous_app=None, return_to_previous=pause, ip_input=hdmi
             )
         try:
             previous = await (front or self.coordinator.async_current_app)()

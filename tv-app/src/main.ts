@@ -66,6 +66,8 @@ async function boot(): Promise<void> {
     player: byId("player"),
     overlay: byId("overlay"),
     live: byId("live"),
+    loading: byId("loading"),
+    loadingText: byId("loading-text"),
     hud: byId("hud"),
     hudLabel: byId("hud-label"),
     hudClock: byId("hud-clock"),

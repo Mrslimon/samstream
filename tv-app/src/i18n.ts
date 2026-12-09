@@ -23,6 +23,7 @@ export interface Strings {
   camPrev: string;
   camNext: string;
   camFit: string;
+  loadingCamera: string;
 }
 
 const STRINGS: Record<Language, Strings> = {
@@ -56,6 +57,7 @@ const STRINGS: Record<Language, Strings> = {
     camPrev: "Previous",
     camNext: "Next",
     camFit: "Fit",
+    loadingCamera: "Loading camera",
   },
   ar: {
     appName: "Samstream",
@@ -87,6 +89,7 @@ const STRINGS: Record<Language, Strings> = {
     camPrev: "السابقة",
     camNext: "التالية",
     camFit: "الملاءمة",
+    loadingCamera: "جارٍ تحميل الكاميرا",
   },
 };
 

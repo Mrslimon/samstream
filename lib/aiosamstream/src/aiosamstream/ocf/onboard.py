@@ -649,6 +649,111 @@ def _is_unowned(ip: str) -> bool:
     return isinstance(body, dict) and body.get("owned") is False
 
 
+# The reset body SmartThings sends (captured 2026-12-09, docs section 15): an
+# indefinite CBOR map {"x.com.samsung.provisioning.reset": true}, 37 bytes. The
+# definite-length encoding is untested, so the exact bytes are kept.
+_RESET_KEY = _PROV + "reset"
+_RESET_BODY = (
+    bytes([0xBF, 0x78, len(_RESET_KEY)]) + _RESET_KEY.encode() + bytes([0xF5, 0xFF])
+)
+_RESET_QUERY = "if=oic.if.a;rt=x.com.samsung.provisioninginfo"
+_TV_PRESS_OK_SECONDS = 90.0
+_CONTENT_2_05 = 0x45
+Address = tuple[str, int]
+
+
+def _tv_supports_reset(ip: str) -> bool:
+    """Whether the TV lists the reset property (False only when sure it does not)."""
+    reply = _plain_request(ip, PROVISIONING, GET)
+    if reply is None or reply.code != _CONTENT_2_05:
+        # Cannot tell (the 2024 Frame answers this read 4.00): let the reset itself
+        # report the failure.
+        return True
+    if _RESET_KEY.encode() in reply.payload:
+        return True
+    # The reply is block-wise: a key that is not in the first block may follow.
+    return any(
+        number == _BLOCK2 and value[-1] & 0x08 for number, value in reply.options
+    )
+
+
+def _first_reply(sock: socket.socket, packet: bytes, ip: str) -> tuple[bytes, Address]:
+    """Send the reset once and return the first datagram (the empty ACK)."""
+    ports = [_PLAIN_PORT]
+    if (alt := _REPLY_PORTS.get(ip)) is not None:
+        ports.append(alt)
+    for port in ports:
+        # The next port only when nothing, not even the empty ACK, came back:
+        # two requests would put two popups on the TV.
+        sock.sendto(packet, (ip, port))
+        with contextlib.suppress(TimeoutError, OSError):
+            return sock.recvfrom(8192)
+    msg = f"{ip} did not answer the reset request; wake it and try again"
+    raise OcfOnboardError(msg)
+
+
+def _await_reset_reply(
+    sock: socket.socket, first: tuple[bytes, Address], token: bytes, timeout: float
+) -> None:
+    """Wait for the TV's own answer, which comes once OK is pressed on it."""
+    datagram, source = first
+    deadline = time.monotonic() + timeout
+    while True:
+        with contextlib.suppress(CoapError):
+            reply = _parse_coap(datagram)
+            if reply.token == token and reply.code != _EMPTY:
+                if reply.msg_type == _CON:  # a separate response: acknowledge it
+                    sock.sendto(bytes([0x60, 0x00]) + reply.message_id, source)
+                if not is_success(reply.code):
+                    msg = (
+                        f"the TV refused the reset ({code_text(reply.code)}); "
+                        "it is also what a TV answers when OK was not pressed in time"
+                    )
+                    raise OcfOnboardError(msg)
+                return
+        if time.monotonic() >= deadline:
+            msg = "the TV did not confirm: was OK pressed on it?"
+            raise OcfOnboardError(msg)
+        with contextlib.suppress(TimeoutError, OSError):
+            datagram, source = sock.recvfrom(8192)
+
+
+def reset_tv(ip: str, timeout: float = _TV_PRESS_OK_SECONDS) -> None:
+    """Take the TV's current owner away, as SmartThings' "Reset device?" does.
+
+    Plain CoAP `POST /sec/provisioninginfo` with the reset body. The TV shows a
+    popup and acts only after the user presses OK on it, so this waits up to
+    `timeout` seconds. Raises `OcfOnboardError` when the TV does not support it,
+    does not answer, or still has an owner afterwards.
+    """
+    discover(ip)  # also learns the port a TV that ignores 5683 answers from
+    if not _tv_supports_reset(ip):
+        msg = (
+            "this TV does not offer the reset; remove it in the SmartThings app "
+            "(or reset the TV's network settings) instead"
+        )
+        raise OcfOnboardError(msg)
+    token = os.urandom(8)
+    packet = _build_coap(
+        POST, token, os.urandom(2), _CON, PROVISIONING, _RESET_BODY, _RESET_QUERY
+    )
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.settimeout(3.0)
+        first = _first_reply(sock, packet, ip)
+        sock.settimeout(2.0)
+        _await_reset_reply(sock, first, token, timeout)
+    finally:
+        sock.close()
+    # The reply alone proved nothing in issue #16: ask the TV.
+    for _ in range(3):
+        time.sleep(1)
+        if _is_unowned(ip):
+            return
+    msg = f"{ip} still reports an owner after the reset"
+    raise OcfOnboardError(msg)
+
+
 def release_tv(
     ip: str,
     obt_uuid: str,

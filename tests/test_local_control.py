@@ -36,9 +36,11 @@ from custom_components.samstream.config_flow import (
 )
 from custom_components.samstream.const import (
     CONF_OCF,
+    CONF_OCF_DEVICE_UUID,
     CONF_OCF_HOST,
     CONF_OCF_OWNER_PSK,
     CONF_OCF_PORT,
+    CONF_OCF_SECURE_PORT,
     CONF_OCF_TOKEN,
     CONF_OCF_WELCOME,
     DOMAIN,
@@ -848,6 +850,42 @@ async def test_frame_art_mode_switch(
     mock_tv.toggle_art_mode.assert_awaited_once()
 
 
+async def test_sensor_switches_follow_the_tv_and_send_the_toggle(
+    hass: HomeAssistant, ocf_entry: MockConfigEntry
+) -> None:
+    light = _entity(hass, "switch", "light_sensor")
+    sound = _entity(hass, "switch", "sound_sensor")
+    assert (
+        er.async_get(hass).async_get(light).entity_category is not None
+    )  # Configuration
+    _report(
+        ocf_entry,
+        {
+            ocf_state.SENSOR_STATES: {
+                "x.com.samsung.vd.sensorType": [
+                    {"name": "Light", "deviceId": "", "enabled": True},
+                    {"name": "SoundRecognition", "deviceId": "", "enabled": False},
+                ]
+            }
+        },
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(light).state == "on"
+    assert hass.states.get(sound).state == "off"
+    with patch.object(CloudDevice, "post", AsyncMock(return_value=0x44)) as sent:
+        await hass.services.async_call(
+            "switch", "turn_on", {"entity_id": sound}, blocking=True
+        )
+    sent.assert_awaited_once_with(
+        ocf_state.SENSOR_STATES,
+        {
+            "x.com.samsung.vd.sensorType": [
+                {"name": "SoundRecognition", "enabled": True, "deviceId": ""}
+            ]
+        },
+    )
+
+
 async def test_no_art_mode_switch_on_other_tvs(
     hass: HomeAssistant, ocf_entry: MockConfigEntry
 ) -> None:
@@ -1121,7 +1159,11 @@ async def test_first_setup_owned_tv_says_remove_it_from_smartthings(
         result = await flows.async_configure(flow, {"set_up": True})
     assert result["type"] is FlowResultType.MENU
     assert result["step_id"] == "local_control_owned"
-    assert result["menu_options"] == ["local_control_connect", "local_control_skip"]
+    assert result["menu_options"] == [
+        "local_control_reset",
+        "local_control_connect",
+        "local_control_skip",
+    ]
     with (
         patch(f"{FLOW}.discover", return_value=(40000, UUID)),
         patch(f"{FLOW}.trigger_pin") as trigger,
@@ -1199,3 +1241,96 @@ async def test_optical_soundbar_has_no_volume_level(
     assert bool(features & MediaPlayerEntityFeature.VOLUME_SET) is not optical
     assert features & MediaPlayerEntityFeature.VOLUME_STEP
     assert (state.attributes.get("volume_level") is None) is optical
+
+
+@pytest.mark.usefixtures("mock_tv", "pairing_tv", "cloud_port")
+async def test_first_setup_owned_tv_can_be_reset_then_gets_a_pin(
+    hass: HomeAssistant,
+) -> None:
+    """The reset asks first, runs, then goes on to the normal PIN screen."""
+    flows = hass.config_entries.flow
+    flow = await _to_local_offer(hass)
+    with (
+        patch(f"{FLOW}.discover", return_value=(40000, UUID)),
+        patch(f"{FLOW}.trigger_pin", side_effect=OcfTvOwnedError("owned")),
+    ):
+        result = await flows.async_configure(flow, {"set_up": True})
+    assert result["step_id"] == "local_control_owned"
+    result = await flows.async_configure(flow, {"next_step_id": "local_control_reset"})
+    assert result["type"] is FlowResultType.FORM  # asks first, sends nothing yet
+    assert result["step_id"] == "local_control_reset"
+    with (
+        patch(f"{FLOW}.reset_tv") as reset,
+        patch(f"{FLOW}.RESET_SETTLE", 0),
+        patch(f"{FLOW}.discover", return_value=(40000, UUID)),
+        patch(f"{FLOW}.trigger_pin") as trigger,
+    ):
+        result = await flows.async_configure(flow, {})
+        while result["type"] in PROGRESS:
+            await hass.async_block_till_done()
+            result = await flows.async_configure(flow)
+    reset.assert_called_once_with(HOST)
+    trigger.assert_called_once_with(HOST)
+    assert result["step_id"] == "local_control_pin"
+
+
+@pytest.mark.usefixtures("mock_tv", "pairing_tv", "cloud_port")
+async def test_first_setup_reset_that_fails_says_why_and_offers_another_try(
+    hass: HomeAssistant,
+) -> None:
+    flows = hass.config_entries.flow
+    flow = await _to_local_offer(hass)
+    with (
+        patch(f"{FLOW}.discover", return_value=(40000, UUID)),
+        patch(f"{FLOW}.trigger_pin", side_effect=OcfTvOwnedError("owned")),
+    ):
+        await flows.async_configure(flow, {"set_up": True})
+    await flows.async_configure(flow, {"next_step_id": "local_control_reset"})
+    with patch(f"{FLOW}.reset_tv", side_effect=OcfError("was OK pressed?")):
+        result = await flows.async_configure(flow, {})
+        while result["type"] in PROGRESS:
+            await hass.async_block_till_done()
+            result = await flows.async_configure(flow)
+    assert result["type"] is FlowResultType.MENU
+    assert result["step_id"] == "local_control_reset_failed"
+    assert "local_control_reset" in result["menu_options"]
+    assert result["description_placeholders"]["error"] == "was OK pressed?"
+
+
+async def test_options_reset_is_always_offered_and_clears_the_stale_credential(
+    hass: HomeAssistant, ocf_entry: MockConfigEntry
+) -> None:
+    hass.config_entries.async_update_entry(
+        ocf_entry,
+        data={
+            **ocf_entry.data,
+            CONF_OCF_OWNER_PSK: "cd" * 16,
+            CONF_OCF_DEVICE_UUID: UUID,
+            CONF_OCF_SECURE_PORT: 40000,
+        },
+        options={**ocf_entry.options, CONF_OCF: False},
+    )
+    options = hass.config_entries.options
+    result = await options.async_init(ocf_entry.entry_id)
+    result = await options.async_configure(
+        result["flow_id"], {"next_step_id": "local_control"}
+    )
+    flow = result["flow_id"]
+    assert "local_control_reset" in result["menu_options"]  # even with it off
+    result = await options.async_configure(
+        flow, {"next_step_id": "local_control_reset"}
+    )
+    with (
+        patch(f"{FLOW}.reset_tv") as reset,
+        patch(f"{FLOW}.RESET_SETTLE", 0),
+        patch(f"{FLOW}.discover", return_value=(40000, UUID)),
+        patch(f"{FLOW}.trigger_pin"),
+    ):
+        result = await options.async_configure(flow, {})
+        while result["type"] in PROGRESS:
+            await hass.async_block_till_done()
+            result = await options.async_configure(flow)
+    reset.assert_called_once()
+    assert result["step_id"] == "local_control_pin"
+    assert ocf_entry.data[CONF_OCF_OWNER_PSK] is None
+    assert ocf_entry.data[CONF_OCF_SECURE_PORT] is None
