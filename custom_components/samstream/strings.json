@@ -57,7 +57,7 @@
       },
       "local_control_connect_lan": {
         "title": "Use the LAN helper",
-        "description": "![Local SmartThings](/samstream_files/animations/connect.svg)\n\nHome Assistant couldn't find {name}'s local SmartThings service at {tv_ip}, so it can't set the TV up by itself. Use the LAN helper instead: a small tool you run once on a computer on the same network as the TV. Your settings are already built into it.\n\n1. Download **[{tool}]({tool_url})**. On Windows also download **[{launcher}]({launcher_url})** into the same folder.\n2. Run it: on Windows double-click `{launcher}`; on macOS or Linux run `{command}` in a terminal. It needs Python 3.11 or newer and the `cryptography` package (the Windows launcher installs it).\n3. When the TV shows a PIN, type it into the tool.\n4. The tool prints a credential. Paste it below so Home Assistant can hand the TV back to SmartThings later (optional), then select Submit.\n\nThe download links work for one hour. The next screen waits for the TV to connect.",
+        "description": "![Local SmartThings](/samstream_files/animations/connect.svg)\n\nHome Assistant couldn't find {name}'s local SmartThings service at {tv_ip}, so it can't set the TV up by itself. Use the LAN helper instead: a small tool you run once on a computer on the same network as the TV. Your settings are already built into it.\n\n1. Download **[{tool}]({tool_url})**. On Windows also download **[{launcher}]({launcher_url})** into the same folder.\n2. Run it: on Windows double-click `{launcher}`; on macOS or Linux run `{command}` in a terminal. It needs Python 3.11 or newer and the `cryptography` package (the Windows launcher installs it).\n3. When the TV shows a PIN, type it into the tool.\n4. The tool prints a credential. Paste it below so Home Assistant can hand the TV back to SmartThings later (optional), then select Submit.\n\nNo browser on that computer, for example a server you reach over SSH? Run this one line there instead. It downloads and starts the helper:\n\n`{download_command}`\n\nThe download links work for one hour. The next screen waits for the TV to connect.",
         "data": {
           "credential": "Credential from the helper (optional)"
         },
@@ -781,6 +781,10 @@
           "name": "Corner size",
           "description": "Defaults to the Cameras setting."
         },
+        "corner_orientation": {
+          "name": "Corner shape",
+          "description": "Landscape (wide) or portrait (tall, for a doorbell). Defaults to landscape."
+        },
         "corner_fit": {
           "name": "Corner picture",
           "description": "How the camera fills the corner box. Defaults to the Cameras setting."
@@ -1201,6 +1205,12 @@
         "small": "Small",
         "medium": "Medium",
         "large": "Large"
+      }
+    },
+    "corner_orientation": {
+      "options": {
+        "landscape": "Landscape",
+        "portrait": "Portrait"
       }
     },
     "notification_image_size": {

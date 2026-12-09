@@ -17,7 +17,15 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "tv-app/notifier-dotnet/res/frames"
 # Must match CornerCamera.cs.
-SIZES = {"small": (480, 270), "medium": (640, 360), "large": (880, 495)}
+SIZES = {
+    "small": (480, 270),
+    "medium": (640, 360),
+    "large": (880, 495),
+    # The same sizes on their side, for a doorbell (#31).
+    "small_portrait": (270, 480),
+    "medium_portrait": (360, 640),
+    "large_portrait": (495, 880),
+}
 MARGIN = 32  # canvas around the picture: line, then shadow
 RING = 6
 OUTER_RADIUS = 22

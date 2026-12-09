@@ -977,6 +977,33 @@ async def test_mjpeg_relay(  # noqa: PLR0913, PLR0917
     assert "ffmpeg start" in caplog.text
 
 
+async def test_portrait_corner_box_is_a_tall_size(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    no_notifier: dict[str, AsyncMock],
+) -> None:
+    """`corner_orientation: portrait` asks the notifier for the tall box (#31)."""
+    no_notifier["show"].return_value = True
+    with patch(
+        "custom_components.samstream.media_player.async_get_stream_source",
+        AsyncMock(return_value=RTSP),
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            "play_stream",
+            {
+                "entity_id": TV,
+                "camera": "camera.gate",
+                "corner_size": "small",
+                "corner_orientation": "portrait",
+            },
+            blocking=True,
+        )
+    assert no_notifier["show"].await_args.args[3]["size"] == "small_portrait"
+    assert stream_relay.PICTURE_SIZES["small_portrait"] == (270, 480)
+
+
 async def test_reconnect_asks_the_camera_for_a_new_source(hass: HomeAssistant) -> None:
     # ruff: noqa: SLF001
 

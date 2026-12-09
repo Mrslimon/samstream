@@ -182,6 +182,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             vol.Optional("corner"): cv.boolean,
             vol.Optional("corner_position"): vol.In(CORNERS),
             vol.Optional("corner_size"): vol.In(CORNER_SIZES),
+            vol.Optional("corner_orientation"): vol.In(("landscape", "portrait")),
             vol.Optional("corner_fit"): vol.In(CORNER_FITS),
             vol.Optional("corner_in_art_mode"): cv.boolean,
             vol.Optional("fit"): vol.In(CORNER_FITS),

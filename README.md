@@ -184,6 +184,7 @@ actions:
       corner: true                 # false: always full screen
       corner_position: top_left    # top_left, top_right, bottom_left, bottom_right
       corner_size: medium          # small, medium, large (default)
+      corner_orientation: portrait # landscape (default) or portrait: a tall box for a doorbell
       corner_fit: fill             # contain (default), cover (crop) or fill (stretch)
       corner_in_art_mode: true     # a Frame showing art: stay in a corner over it
       duration: 30

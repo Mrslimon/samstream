@@ -57,7 +57,7 @@ from homeassistant.const import (
     CONF_NAME,
     CONF_PASSWORD,
 )
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
@@ -296,6 +296,7 @@ class _LocalControlSteps(ConfigEntryBaseFlow):
                 "tool": TOOL_FILE,
                 "launcher": LAUNCHER_FILE,
                 "command": f"python3 {TOOL_FILE}",
+                "download_command": _download_command(self.hass, links["tool_url"]),
                 **links,
             },
             last_step=False,
@@ -1026,6 +1027,23 @@ class SamstreamConfigFlow(
 
     async def _async_pair(self) -> str | None:
         return await self._client().pair()
+
+
+def _download_command(hass: HomeAssistant, tool_url: str) -> str:
+    """One shell line that downloads and runs the helper, for a machine with no browser.
+
+    It uses Home Assistant's own IP address, not its host name: a shell on another
+    machine often cannot resolve the name (#32). The link inside is signed and lasts
+    an hour, like the download buttons.
+    """
+    api = hass.config.api
+    if api is not None and api.local_ip:
+        scheme = "https" if api.use_ssl else "http"
+        base = f"{scheme}://{api.local_ip}:{api.port}"
+    else:
+        base = "http://<home-assistant>:8123"
+    url = tool_url if tool_url.startswith("http") else f"{base}{tool_url}"
+    return f'curl -fL -o {TOOL_FILE} "{url}" && python3 {TOOL_FILE}'
 
 
 class SamstreamOptionsFlow(_LocalControlSteps, _IpControlSteps, OptionsFlow):

@@ -154,6 +154,13 @@ play_stream:
             - small
             - medium
             - large
+    corner_orientation:
+      selector:
+        select:
+          translation_key: corner_orientation
+          options:
+            - landscape
+            - portrait
     corner_fit:
       selector:
         select:

@@ -268,7 +268,8 @@ def test_notifier_accepts_what_home_assistant_sends() -> None:
         assert body
         return tuple(re.findall(r'\{ "(\w+)",', body[0]))
 
-    assert keys("Sizes") == CORNER_SIZES
+    # Each size, then the same sizes on their side for a doorbell (#31).
+    assert keys("Sizes") == (*CORNER_SIZES, *(f"{s}_portrait" for s in CORNER_SIZES))
     assert keys("TextSizes") == TEXT_SIZES
     for value in (*CORNERS, *TEXT_POSITIONS):
         assert f'"{value}"' in camera

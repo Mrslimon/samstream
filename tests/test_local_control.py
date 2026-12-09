@@ -270,6 +270,11 @@ async def test_options_onboarding_falls_back_to_lan(
     placeholders = result["description_placeholders"]
     assert placeholders["tool_url"].startswith("/api/samstream/onboard/")
     assert placeholders["command"] == f"python3 {TOOL_FILE}"
+    # A machine with no browser gets one line that downloads and runs the helper.
+    line = placeholders["download_command"]
+    assert line.startswith(f"curl -fL -o {TOOL_FILE} ")
+    assert "/api/samstream/onboard/" in line
+    assert line.endswith(f"&& python3 {TOOL_FILE}")
 
     # Pasting the credential the LAN tool printed lets HA release later.
     credential = encode_credential(

@@ -855,6 +855,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         corner: bool | None = None,
         corner_position: str | None = None,
         corner_size: str | None = None,
+        corner_orientation: str | None = None,
         corner_fit: str | None = None,
         corner_in_art_mode: bool | None = None,
         fit: str | None = None,
@@ -935,7 +936,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         if corner and await self._async_something_playing(
             front, over_art=corner_in_art_mode
         ):
-            size = corner_size or options.get(CONF_CORNER_SIZE, DEFAULT_CORNER_SIZE)
+            size = _corner_box(options, corner_size, corner_orientation)
             corner_picture = corner_fit or options.get(
                 CONF_CORNER_FIT, DEFAULT_CORNER_FIT
             )
@@ -2079,6 +2080,14 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
     async def _async_key(self, key: str) -> None:
         await self._async_call(self.coordinator.tv.send_keys([key]))
         await self.coordinator.async_request_refresh()
+
+
+def _corner_box(
+    options: Mapping[str, Any], size: str | None, orientation: str | None
+) -> str:
+    """Name the corner box the notifier draws: a size, tall for a doorbell (#31)."""
+    size = size or options.get(CONF_CORNER_SIZE, DEFAULT_CORNER_SIZE)
+    return f"{size}_portrait" if orientation == "portrait" else size
 
 
 def _ocf_names_an_app(ocf: OcfTvState | None) -> bool:
