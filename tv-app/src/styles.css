@@ -13,9 +13,9 @@
   --surface: #ffffff;
   --panel: #dde5ef;
   --well: #e6ecf3;
-  --ink: #2c3947;
-  --ink-soft: #4b5a69;
-  --muted: #62737f;
+  --ink: #11171e;
+  --ink-soft: #2b3744;
+  --muted: #52626f;
   --accent: #0a6cae;
   --accent-soft: rgba(10, 108, 174, 0.14);
   --on-accent: #ffffff;
@@ -40,8 +40,8 @@
   --panel: #283445;
   --well: #121a23;
   --ink: #f5f8fb;
-  --ink-soft: #dbe3ec;
-  --muted: #c8d2dc;
+  --ink-soft: #f1f5f9;
+  --muted: #e2e9f0;
   --accent: #5cc8ff;
   --accent-soft: rgba(92, 200, 255, 0.18);
   --on-accent: #04202e;
