@@ -7,7 +7,7 @@
 <p align="center">
   <b>Your Samsung TV, fully inside Home Assistant.</b><br>
   Cameras on the big screen, native TV notifications, live full-screen messages, a touchpad,<br>
-  Frame art and app-aware automations, with optional local OCF control and no cloud.
+  Frame art and app-aware automations. Local on your network, with no cloud.
 </p>
 
 <p align="center">
@@ -21,6 +21,18 @@
 Samstream is more than a remote: it puts things **on** the screen. It ships its own signed Tizen
 app, installed for you by Home Assistant, and hands the TV back to what you were watching when it
 is done. More pictures are in the [feature gallery](docs/features.md#gallery).
+
+## Local, with no cloud
+
+Everything runs inside your home network, between Home Assistant and the TV:
+
+- **Cameras, messages and notifications** go straight from Home Assistant to the TV. No cloud
+  service relays them, and nothing is uploaded.
+- **Control and state** use the TV's own local interfaces. With the optional local control, the TV
+  even pushes changes to Home Assistant itself, without Samsung's cloud.
+- **No account on the TV, no subscription, no telemetry.** Your cameras never leave your network.
+- The one cloud step is a free Samsung sign-in, **once**, at setup, to sign the TV app. After
+  that, the internet can be unplugged and it keeps working.
 
 ## Quick start
 
@@ -37,6 +49,41 @@ Not in the search, or a manual install? See [Setup](docs/setup.md#installation).
 popups.
 
 Works on Tizen 9 first and on TVs from 2019 on; see [supported devices](docs/setup.md#supported-devices).
+
+## See it in action
+
+<table>
+  <tr>
+    <th width="50%">📹 Any camera on the big screen</th>
+    <th width="50%">🚨 Full-screen messages, live</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/camera-stream.gif" width="400" alt="A door camera opened on the TV from Home Assistant"></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/fullscreen-message.gif" width="360" alt="A full-screen message on the TV"></td>
+  </tr>
+  <tr>
+    <th>🪟 In a corner, over what you watch</th>
+    <th>🔔 Native Samsung notifications</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/corner-camera.gif" width="400" alt="A YouTube video playing while the door camera appears in a corner box over it"></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/native-notification.jpg" width="400" alt="A native TV notification with custom text"></td>
+  </tr>
+  <tr>
+    <th>⚡ Turn the TV on from Home Assistant</th>
+    <th>🍿 Open Netflix, the lights go cinema</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/turn-on.gif" width="400" alt="The TV waking from a Home Assistant dashboard"></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/netflix-cinema.gif" width="380" alt="Netflix launched from the Samstream card while an automation switches the lights off"></td>
+  </tr>
+  <tr>
+    <th colspan="2">🖼️ The Frame: change your art from Home Assistant</th>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/frame-art-mode.gif" width="300" alt="Picking a different artwork on The Frame from a Home Assistant dashboard, and the TV changing"></td>
+  </tr>
+</table>
 
 ## What you can do
 
@@ -196,6 +243,34 @@ automation:
 ```
 
 [Browse, upload and crop art](docs/features.md#%EF%B8%8F-the-frame-your-art-your-frame).
+
+## How it compares
+
+| | Samstream | [Samsung Smart TV](https://www.home-assistant.io/integrations/samsungtv/) (built in) | [SamsungTV Smart](https://github.com/ollo69/ha-samsungtv-smart) | [TheFab21 fork](https://github.com/TheFab21/ha-samsungtv-smart) |
+|---|:---:|:---:|:---:|:---:|
+| Power, volume, mute, keys, app launching | ✅ | ✅ | ✅ | ✅ |
+| Know which app is on screen | ✅ (any app, also on slow TVs) | – | ✅ | ✅ |
+| Open web links and YouTube videos | ✅ | – | ✅ | partial |
+| Home Assistant as the TV's local OCF (SmartThings protocol) endpoint | ✅ | – | – | – |
+| Live **camera streams** on the TV, with sound | ✅ | – | – | – |
+| **Camera in a corner** while the app keeps playing ([details](docs/features.md#-in-a-corner-over-what-you-are-watching)): 4 corners, 3 sizes, over whatever is playing | ✅ | – | – | – |
+| Corner picture **fit, fill or stretch**, per TV or per call (new in 0.4.3) | ✅ | – | – | – |
+| **Text over the camera**, with its position and size | ✅ | – | – | – |
+| **Full-screen messages**, with text you can update live | ✅ | – | – | – |
+| Message **sound**: a chime from the media library or text-to-speech | ✅ | – | – | – |
+| **Native TV notification** with your own text | ✅ | – | – | – |
+| **Return** to what was playing afterwards: reopens the app and resumes it, or turns the TV off again if it was off | ✅ | – | – | – |
+| **Touchpad** / pointer control and an on-screen keyboard | ✅ | – | – | – |
+| **Playing / paused** state, read from the TV itself ([details](docs/features.md#%EF%B8%8F-playing-or-paused-read-from-the-tv)) | ✅ on [supported models](docs/features.md#%EF%B8%8F-playing-or-paused-read-from-the-tv) | – | – | – |
+| Real **inputs and HDMI names** as sources, and Picture / Sound mode selects (with local control) | ✅ | – | – | – |
+| **Frame art** from HA | list, show, upload, crop, mattes | – | on/off | list, upload, mattes, slideshow, brightness |
+| Signs and installs its own TV app from Home Assistant, with **per-user Samsung sign-in** | ✅ | – | – | – |
+| English and Arabic UI, right to left included | ✅ | – | – | – |
+
+<sub>✅ documented by the project · – not found in its documentation. Based on each project's own
+README or docs page, checked November 2026. Something out of date? Please open an issue.</sub>
+
+More on this, and what the local OCF part is, in [How it compares](docs/comparison.md).
 
 ## Documentation
 
