@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable, Sequence
 import aiohttp
 from samsungtvws.async_remote import SamsungTVWSAsyncRemote
 from samsungtvws.async_rest import SamsungTVAsyncRest
-from samsungtvws.command import SamsungTVCommand
+from samsungtvws.command import SamsungTVCommand, SamsungTVSleepCommand
 from samsungtvws.exceptions import (
     ConnectionFailure,
     HttpApiError,
@@ -59,8 +59,12 @@ _CONNECTION_ERRORS = (ConnectionFailure, OSError, WebSocketException, TimeoutErr
 _LOGGER = logging.getLogger(__name__)
 
 
-# A long press of Power: how a Frame's remote turns it fully off.
-FULL_OFF_HOLD_SECONDS = 3.0
+# A long press of Power: how a Frame's remote turns it fully off. Recent Frame
+# firmware reads one held press as a short one (Art Mode), so the press is
+# repeated the way the remote's auto-repeat does, as Home Assistant's own
+# samsungtv integration does too (40 presses 0.1 s apart, then the release).
+FULL_OFF_PRESSES = 40
+FULL_OFF_PRESS_INTERVAL = 0.1
 
 
 class _Answers:
@@ -430,7 +434,12 @@ class SamsungTV:
         A Frame's remote switches it fully off with a long press of Power.
         """
         if full:
-            await self.send_keys(["KEY_POWER"], hold=FULL_OFF_HOLD_SECONDS)
+            commands: list[SamsungTVCommand] = []
+            for _ in range(FULL_OFF_PRESSES):
+                commands.append(SendRemoteKey.press("KEY_POWER"))
+                commands.append(SamsungTVSleepCommand(FULL_OFF_PRESS_INTERVAL))
+            commands.append(SendRemoteKey.release("KEY_POWER"))
+            await self._send_commands(commands, delay=0)
         else:
             await self.send_keys(["KEY_POWER"])
 
