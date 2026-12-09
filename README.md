@@ -6,8 +6,9 @@
 
 <p align="center">
   <b>Your Samsung TV, fully inside Home Assistant.</b><br>
+  <b>100% local: no cloud service, no account on the TV, nothing leaves your network.</b><br>
   Cameras on the big screen, native TV notifications, live full-screen messages, a touchpad,<br>
-  Frame art and app-aware automations. Local on your network, with no cloud.
+  Frame art and app-aware automations.
 </p>
 
 <p align="center">
@@ -265,6 +266,15 @@ automation:
 | Real **inputs and HDMI names** as sources, and Picture / Sound mode selects (with local control) | ✅ | – | – | – |
 | **Frame art** from HA | list, show, upload, crop, mattes | – | on/off | list, upload, mattes, slideshow, brightness |
 | Signs and installs its own TV app from Home Assistant, with **per-user Samsung sign-in** | ✅ | – | – | – |
+| **Several cameras at once** on one full-screen picture, with one sound camera | ✅ | – | – | – |
+| **Tall corner box** for doorbells that film upright (new in 0.5.1b1) | ✅ | – | – | – |
+| Notification **icons and pictures**, with size and position | ✅ | – | – | – |
+| Hide the LIVE badge and the clock, so only the **picture** shows | ✅ | – | – | – |
+| Corner camera that **stays over Art Mode** on a Frame | ✅ | – | – | – |
+| The TV's **picture and sound settings as sensors**, and **Light sensor** and **Dog bark detection** switches | ✅ | – | – | – |
+| **Reset a stuck TV** from the SmartThings owner, from Home Assistant | ✅ | – | – | – |
+| **Diagnose a camera** step by step, and **Download diagnostics** with a contact log | ✅ | – | – | – |
+| Keeps its own TV app up to date, only when nothing else is on screen | ✅ | – | – | – |
 | English and Arabic UI, right to left included | ✅ | – | – | – |
 
 <sub>✅ documented by the project · – not found in its documentation. Based on each project's own
