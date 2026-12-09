@@ -968,6 +968,13 @@ async def test_mjpeg_relay(  # noqa: PLR0913, PLR0917
         noted.close()
         await asyncio.wait_for(ffmpeg.killed.wait(), 5)
     assert "read 1 pictures, then: stream ended" in caplog.text
+    # The end of each connection says where the wait for the first picture went (#30).
+    for _ in range(50):
+        if "timing: box made to TV connected" in caplog.text:
+            break
+        await asyncio.sleep(0.05)
+    assert "camera source" in caplog.text
+    assert "ffmpeg start" in caplog.text
 
 
 async def test_reconnect_asks_the_camera_for_a_new_source(hass: HomeAssistant) -> None:

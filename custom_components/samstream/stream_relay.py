@@ -316,6 +316,7 @@ class CornerPreview:
     # Opened once already: a reconnect asks the camera for a new source.
     opened: bool = False
     readers: int = field(default=0)  # connections so far, for the debug log
+    created: float = field(default_factory=time.monotonic)  # for the timing log
 
 
 def publish_corner_preview(  # noqa: PLR0913 - what the box shows
@@ -548,7 +549,9 @@ async def _send_pictures(
     hass: HomeAssistant, request: web.Request, preview: CornerPreview
 ) -> web.StreamResponse:
     """Run ffmpeg for one corner connection and send what it makes."""
+    reached = time.monotonic()  # the TV's connection arrived
     source = await _preview_source(hass, preview)
+    resolved = time.monotonic()
     process = await _start_ffmpeg(
         mjpeg_args(
             source,
@@ -557,6 +560,7 @@ async def _send_pictures(
             input_options=preview.input_options,
         )
     )
+    spawned = time.monotonic()
     response = web.StreamResponse(
         headers={
             "Content-Type": f"multipart/x-mixed-replace;boundary={MJPEG_BOUNDARY}",
@@ -591,7 +595,9 @@ async def _send_pictures(
         await asyncio.sleep(0)  # let the error reader see the last bytes
         _LOGGER.debug(
             "TV picture stream %d from %s ended after %.1f s: %s, ffmpeg exit %s, "
-            "%d pictures (%d KB), first after %s s (source: %s; ffmpeg said: %s)",
+            "%d pictures (%d KB), first after %s s (source: %s; ffmpeg said: %s); "
+            "timing: box made to TV connected %.1f s, camera source %.2f s, "
+            "ffmpeg start %.2f s",
             preview.readers,
             _redact(source),
             time.monotonic() - started,
@@ -602,6 +608,9 @@ async def _send_pictures(
             "no picture" if first is None else f"{first:.1f}",
             _redact(_ffmpeg_input(process)),
             _redact(_ffmpeg_said(process)) or "nothing",
+            reached - preview.created,
+            resolved - reached,
+            spawned - resolved,
         )
     return response
 
