@@ -64,6 +64,8 @@ These people shaped Samstream with ideas, careful reports and tests on their own
 - [TechnoFan1](https://github.com/TechnoFan1) traced why a 2025 Frame ended on the Smart Hub after a
   stream, described the Power key workaround, and confirmed the fix
   ([#27](https://github.com/Mrslimon/samstream/issues/27)).
+- [sschlinke](https://github.com/sschlinke) reported the repeated authorization pop-ups with a clear
+  guess at the cause, and tested the fix ([#33](https://github.com/Mrslimon/samstream/issues/33)).
 
 ## Issues closed
 
@@ -86,4 +88,5 @@ Thank you to everyone who reported something. These issues are closed, with what
 - [#26](https://github.com/Mrslimon/samstream/issues/26) by [bpizzato-eng](https://github.com/bpizzato-eng): A Ring doorbell camera. Closed as not planned: WebRTC streams are not supported. A go2rtc or ring-mqtt RTSP stream works.
 - [#27](https://github.com/Mrslimon/samstream/issues/27) by [TechnoFan1](https://github.com/TechnoFan1): A 2025 Frame did not go back to Art Mode after a stream and ended on the Smart Hub. Samstream now remembers Art Mode and returns to it (0.5.0).
 - [#28](https://github.com/Mrslimon/samstream/issues/28) by [liltof](https://github.com/liltof): The TV app's home screen flashed before a full screen camera. The screen now stays black until the picture arrives (0.4.7b5).
+- [#33](https://github.com/Mrslimon/samstream/issues/33) by [sschlinke](https://github.com/sschlinke): Repeated authorization pop-ups on the TV. Samstream now stops asking for the input names after 3 failures in a row (0.5.0).
 - [#14](https://github.com/Mrslimon/samstream/issues/14) by [JaronStrypsteen](https://github.com/JaronStrypsteen): adding Samstream to Apps2Samsung. Closed as not planned: the Developer Mode host field holds one address, so installing the TV app still needs it pointed at Home Assistant.
