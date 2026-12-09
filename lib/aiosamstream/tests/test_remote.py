@@ -14,6 +14,7 @@ from aiosamstream import (
     SamstreamError,
     SamsungTV,
 )
+from samsungtvws.command import SamsungTVSleepCommand
 from samsungtvws.exceptions import ConnectionFailure, UnauthorizedError
 from samsungtvws.remote import SendRemoteKey
 
@@ -245,7 +246,12 @@ async def test_power_off(remote: type[FakeRemote]) -> None:
     assert remote.sent[0][0].params["DataOfCmd"] == "KEY_POWER"
 
 
-async def test_full_power_off_holds_power(remote: type[FakeRemote]) -> None:
+async def test_full_power_off_repeats_power(remote: type[FakeRemote]) -> None:
+    """Recent Frames ignore one held press: Power is pressed again and again."""
     await tv().power_off(full=True)
-    expected = SendRemoteKey.hold("KEY_POWER", 3.0)
-    assert [type(c) for c in remote.sent[0]] == [type(c) for c in expected]
+    sent = remote.sent[0]
+    presses = [c for c in sent if isinstance(c, SendRemoteKey)]
+
+    assert [c.params["Cmd"] for c in presses] == ["Press"] * 40 + ["Release"]
+    assert {c.params["DataOfCmd"] for c in presses} == {"KEY_POWER"}
+    assert sum(isinstance(c, SamsungTVSleepCommand) for c in sent) == 40
