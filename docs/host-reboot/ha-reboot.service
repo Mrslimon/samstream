@@ -1,0 +1,5 @@
+[Unit]
+Description=Reboot the server when Home Assistant asks (scheduled, someone is home)
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ha-reboot.sh

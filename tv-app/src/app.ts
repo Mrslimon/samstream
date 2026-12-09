@@ -70,6 +70,8 @@ const CLOCK_MS = 10_000;
 const END_FALLBACK_MS = 5_000;
 // A stream that closes under a playing picture is given this long before it counts as over.
 const STREAM_END_GRACE_MS = 1_500;
+const CONNECT_RETRIES = 2;
+const CONNECT_RETRY_MS = 2000;
 // How many of the two-second stream reports are sent to HA's log (about the first 6 s).
 const STAT_NOTES = 3;
 // How long Back waits for HA to hear about it before closing anyway.
@@ -102,6 +104,8 @@ export class App {
   onNote: ((text: string) => void) | undefined;
   // Bumped on every play(), so a late timer can tell its stream is gone.
   private playToken = 0;
+  // Retries of a stream whose connection to Home Assistant failed (#28 side note).
+  private connectRetries = 0;
   // Stream reports sent to HA for the current playback (see STAT_NOTES).
   private statNotes = 0;
   /** Called before Back closes the app HA opened; resolves when HA has heard. */
@@ -150,11 +154,23 @@ export class App {
           (info ? `  ${info.codec} ${info.width}x${info.height}` : "");
         this.log(`${this.streamLabel()}: ${line}`);
         this.onNote?.(line);
+        this.connectRetries = 0;
         this.setLoading(false);
         this.onFirstFrame?.();
       },
       onError: (message) => {
         this.log(`${this.streamLabel()}: ERROR ${message}`);
+        // Right after an update the TV's network can fail the first connection:
+        // try again twice before giving up on the picture.
+        if (message === "websocket error" && this.connectRetries < CONNECT_RETRIES) {
+          this.connectRetries++;
+          const token = this.playToken;
+          this.onNote?.(`retrying the connection (${this.connectRetries})`);
+          setTimeout(() => {
+            if (token === this.playToken && this.playing) this.play(this.current);
+          }, CONNECT_RETRY_MS);
+          return;
+        }
         this.setLoading(false);
         this.onNote?.(`error: ${message}`);
       },
@@ -222,6 +238,7 @@ export class App {
   /** Play what Home Assistant sent (at launch, or while already open). */
   playPayload(payload: LaunchPayload): void {
     this.fromHa = true;
+    this.connectRetries = 0;
     this.message = payload.message;
     this.textPosition = payload.textPosition ?? "bottom";
     this.textSize = payload.textSize ?? "normal";
