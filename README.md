@@ -754,6 +754,7 @@ Samsung's TVs set some hard limits. Samstream works around what it can; these re
 - Slow only from the Home screen? Samstream has to find out which app is on screen, and a TV
   with many apps answers slowly. Since 0.4.3 it waits at most 6 seconds.
 - A slow *current app* sensor: lower the check interval under **Configure → Network**.
+- A black corner box for several seconds before the picture shows is the camera taking time to send its first full frame, mostly cameras reached through a bridge such as Neolink. Point a Generic Camera at Home Assistant's go2rtc restream (`rtsp://127.0.0.1:18554/generic_<entry_id>`) with **Preload camera stream** on, and use that camera for the corner. With 0.5.0 the debug log line `timing: …` shows where the time goes. Thanks to wsonnenws-afk for measuring this (#30).
 
 **A camera does not show, and the log says `Refused a request from the Samstream TV app`**
 
