@@ -61,6 +61,9 @@ These people shaped Samstream with ideas, careful reports and tests on their own
 - [RoninByte](https://github.com/RoninByte) tested the corner camera with a Eufy doorbell
   ([#15](https://github.com/Mrslimon/samstream/issues/15)) and asked for the tall corner box
   ([#31](https://github.com/Mrslimon/samstream/issues/31)).
+- [TechnoFan1](https://github.com/TechnoFan1) traced why a 2025 Frame ended on the Smart Hub after a
+  stream, described the Power key workaround, and confirmed the fix
+  ([#27](https://github.com/Mrslimon/samstream/issues/27)).
 
 ## Issues closed
 
@@ -81,5 +84,6 @@ Thank you to everyone who reported something. These issues are closed, with what
 - [#23](https://github.com/Mrslimon/samstream/issues/23) by [mbankovic](https://github.com/mbankovic): Wrong imports on Home Assistant 2026.6.4, fixed by [#24](https://github.com/Mrslimon/samstream/pull/24).
 - [#25](https://github.com/Mrslimon/samstream/issues/25) by [mbankovic](https://github.com/mbankovic): Several cameras at once on the TV. This became `play_grid` (0.4.7b3), with a per-camera fit, a sound camera and a smaller video buffer.
 - [#26](https://github.com/Mrslimon/samstream/issues/26) by [bpizzato-eng](https://github.com/bpizzato-eng): A Ring doorbell camera. Closed as not planned: WebRTC streams are not supported. A go2rtc or ring-mqtt RTSP stream works.
+- [#27](https://github.com/Mrslimon/samstream/issues/27) by [TechnoFan1](https://github.com/TechnoFan1): A 2025 Frame did not go back to Art Mode after a stream and ended on the Smart Hub. Samstream now remembers Art Mode and returns to it (0.5.0).
 - [#28](https://github.com/Mrslimon/samstream/issues/28) by [liltof](https://github.com/liltof): The TV app's home screen flashed before a full screen camera. The screen now stays black until the picture arrives (0.4.7b5).
 - [#14](https://github.com/Mrslimon/samstream/issues/14) by [JaronStrypsteen](https://github.com/JaronStrypsteen): adding Samstream to Apps2Samsung. Closed as not planned: the Developer Mode host field holds one address, so installing the TV app still needs it pointed at Home Assistant.
