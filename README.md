@@ -853,6 +853,16 @@ It builds on the work of others:
   ([security advisory](https://github.com/Mrslimon/samstream/security/advisories/GHSA-r7px-j7hw-gq89)). Fixed in 0.4.6.
   Also confirmed the corner camera on a 2020 Q70T
   ([#22](https://github.com/Mrslimon/samstream/pull/22)).
+- [Shiroe-95](https://github.com/Shiroe-95) fixed the imports that broke Samstream on older Home
+  Assistant versions ([#24](https://github.com/Mrslimon/samstream/pull/24)).
+- [mbankovic](https://github.com/mbankovic) reported that compatibility break
+  ([#23](https://github.com/Mrslimon/samstream/issues/23)) and asked for several cameras on one
+  screen ([#25](https://github.com/Mrslimon/samstream/issues/25)), which became `play_grid`.
+- [liltof](https://github.com/liltof) tested IP Control and the black start screen on a 2021
+  QN95A, and caught the TV app updating itself while Netflix played
+  ([#28](https://github.com/Mrslimon/samstream/issues/28)).
+- [wsonnenws-afk](https://github.com/wsonnenws-afk) measured where the 10 seconds before a camera
+  picture go ([#30](https://github.com/Mrslimon/samstream/issues/30)), which led to the timing line in the debug log.
 
 ## Issues closed
 
@@ -868,6 +878,12 @@ Thank you to everyone who reported something. These issues are closed, with what
 - [#15](https://github.com/Mrslimon/samstream/issues/15) by [RoninByte](https://github.com/RoninByte): a Eufy doorbell showed a blank corner picture and a black full screen. Full screen works, and the corner works once the TV app can save its pictures (0.4.6b1, TV app 0.16.7).
 - [#17](https://github.com/Mrslimon/samstream/issues/17) by [ericrall](https://github.com/ericrall): A per-call `fit` (contain, cover or fill) for square cameras on `play_stream` (0.4.5b5).
 - [#18](https://github.com/Mrslimon/samstream/issues/18) by [ericrall](https://github.com/ericrall): A `hud: false` option to show only the camera picture (0.4.5b5).
+- [#9](https://github.com/Mrslimon/samstream/issues/9) by [Nick493756](https://github.com/Nick493756): "HDMI1" instead of "HDMI 1". The TV's own input names are used, and IP Control can switch inputs (0.4.7b5).
+- [#20](https://github.com/Mrslimon/samstream/issues/20) by [MBj1703](https://github.com/MBj1703): An install refused with "Invalid format of certificate" on a 2023 QN95C. It was the TV's date and time; the error now says what to check (0.4.7b5).
+- [#23](https://github.com/Mrslimon/samstream/issues/23) by [mbankovic](https://github.com/mbankovic): Wrong imports on Home Assistant 2026.6.4, fixed by [#24](https://github.com/Mrslimon/samstream/pull/24).
+- [#25](https://github.com/Mrslimon/samstream/issues/25) by [mbankovic](https://github.com/mbankovic): Several cameras at once on the TV. This became `play_grid` (0.4.7b3), with a per-camera fit, a sound camera and a smaller video buffer.
+- [#26](https://github.com/Mrslimon/samstream/issues/26) by [bpizzato-eng](https://github.com/bpizzato-eng): A Ring doorbell camera. Closed as not planned: WebRTC streams are not supported. A go2rtc or ring-mqtt RTSP stream works.
+- [#28](https://github.com/Mrslimon/samstream/issues/28) by [liltof](https://github.com/liltof): The TV app's home screen flashed before a full screen camera. The screen now stays black until the picture arrives (0.4.7b5).
 - [#14](https://github.com/Mrslimon/samstream/issues/14) by [JaronStrypsteen](https://github.com/JaronStrypsteen): adding Samstream to Apps2Samsung. Closed as not planned: the Developer Mode host field holds one address, so installing the TV app still needs it pointed at Home Assistant.
 
 
