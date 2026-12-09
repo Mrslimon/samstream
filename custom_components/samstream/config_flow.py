@@ -1209,6 +1209,9 @@ class SamstreamOptionsFlow(_LocalControlSteps, _IpControlSteps, OptionsFlow):
             except ValueError:
                 errors[CONF_WOL_TARGET] = "invalid_address"
             else:
+                if target == self.config_entry.data[CONF_HOST]:
+                    errors[CONF_WOL_TARGET] = "wol_target_is_tv"
+            if not errors:
                 # Drop any stored extra-app IDs: Developer Mode lists every app.
                 options = {
                     key: value

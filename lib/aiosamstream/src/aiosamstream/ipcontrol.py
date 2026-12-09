@@ -36,8 +36,6 @@ PAIR_TIMEOUT = 90.0
 # "Failed": for an input, nothing is connected to it.
 IP_CONTROL_FAILED = -32002
 _UNAUTHORIZED = -32010
-# Some firmware answers "Parse error" for a token it does not know.
-_PARSE_ERROR = -32700
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -130,7 +128,9 @@ class IpControl:
             reply = await self._post(body, wait)
         if error := reply.get("error"):
             code = error.get("code") if isinstance(error, dict) else None
-            if code == _UNAUTHORIZED or (code == _PARSE_ERROR and self.token):
+            # -32700 (Parse error) is a plain refusal: only a third-party note says some
+            # firmware sends it for an unknown token, and no TV of ours has.
+            if code == _UNAUTHORIZED:
                 msg = f"{self._host} no longer accepts the IP Control token"
                 raise SamstreamAuthError(msg)
             raise IpControlRefusedError(method, code if isinstance(code, int) else 0)

@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from aiosamstream import SamstreamConnectionError
 from aiosamstream.ocf import OcfTvState
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -79,18 +80,24 @@ async def test_options_change_reloads(
     )
     assert result["errors"] == {CONF_WOL_TARGET: "invalid_address"}
 
+    # The TV's own address cannot wake it: a sleeping TV hears no packet sent there.
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_WOL_TARGET: "192.168.1.11"}
+        result["flow_id"], {CONF_WOL_TARGET: setup_entry.data[CONF_HOST]}
+    )
+    assert result["errors"] == {CONF_WOL_TARGET: "wol_target_is_tv"}
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_WOL_TARGET: "192.168.1.200"}
     )
     await hass.async_block_till_done()
 
     assert setup_entry.options == {
-        CONF_WOL_TARGET: "192.168.1.11",
+        CONF_WOL_TARGET: "192.168.1.200",
         CONF_SCAN_INTERVAL: 10,
     }
     assert setup_entry.state is ConfigEntryState.LOADED
     coordinator = setup_entry.runtime_data.coordinator
-    assert coordinator.wol_target == "192.168.1.11"
+    assert coordinator.wol_target == "192.168.1.200"
 
 
 async def test_scan_interval_option(

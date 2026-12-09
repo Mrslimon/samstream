@@ -275,3 +275,44 @@ async def test_failed_with_a_live_device_uses_the_tvs_own_way(
     ip.select_input.side_effect = IpControlRefusedError("inputSourceControl", -32002)
     await _select(hass, setup_entry, "PC")
     mock_tv.launch_source.assert_awaited_once_with("s/source.layer.hdmi@HDMI1")
+
+
+@pytest.mark.parametrize(
+    ("error", "event"),
+    [
+        (SamstreamAuthError("gone"), "ip control: token refused"),
+        (SamstreamConnectionError("silent"), "ip control: no answer"),
+        (IpControlRefusedError("inputSource", -32002), "ip control: input refused"),
+    ],
+)
+async def test_ip_control_failures_reach_the_contact_log(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    ip: MagicMock,
+    error: Exception,
+    event: str,
+) -> None:
+    """A diagnostics file must show if IP Control answered, was silent or refused."""
+    await _pair_in_options(hass, setup_entry)
+    coordinator = setup_entry.runtime_data.coordinator
+    coordinator.contact_log.clear()
+    coordinator._ip_next_try = 0.0  # noqa: SLF001
+    coordinator._ip_rejected = False  # noqa: SLF001
+    ip.input_source.side_effect = error
+    await coordinator._async_ip_input()  # noqa: SLF001
+    lines = [line for line in coordinator.contact_log if line["event"] == event]
+    assert lines
+    assert "ip-token" not in str(coordinator.contact_log)  # never the token
+
+
+async def test_ip_control_timeout_reaches_the_contact_log(
+    hass: HomeAssistant, setup_entry: MockConfigEntry, ip: MagicMock
+) -> None:
+    await _pair_in_options(hass, setup_entry)
+    coordinator = setup_entry.runtime_data.coordinator
+    coordinator.contact_log.clear()
+    coordinator._ip_next_try = 0.0  # noqa: SLF001
+    ip.input_source.side_effect = TimeoutError
+    await coordinator._async_ip_input()  # noqa: SLF001
+    assert coordinator.contact_log[-1]["event"] == "ip control: no answer"
+    assert coordinator.contact_log[-1]["detail"] == "TimeoutError"

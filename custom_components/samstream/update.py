@@ -21,7 +21,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import SamstreamConfigEntry
 from .app_signing import async_load_signing
-from .const import CONF_AUTO_UPDATE
+from .const import CONF_AUTO_UPDATE, TV_HOME_APP
 from .coordinator import SamstreamCoordinator
 from .entity import SamstreamEntity
 from .installer import async_install_package
@@ -109,12 +109,32 @@ class SamstreamAppUpdate(SamstreamEntity, UpdateEntity):
             and installed is not None  # Updates only; first installs stay manual.
             and latest != self._auto_tried
             and coordinator.data.is_on
-            # Samstream on screen: a camera or message is showing, wait.
-            and coordinator.data.app_id != SAMSTREAM_APP_ID
+            # Samstream on screen (a camera or message), another app or an input:
+            # the install sends the TV to Home, so wait for Home or Art Mode.
+            and self._screen_idle()
             and not coordinator.installing
             and time.monotonic() >= self._recheck_signing_at
             and _newer(latest, installed)
         )
+
+    def _screen_idle(self) -> bool:
+        """Tell whether nothing is playing: Home, Art Mode, or no signal says otherwise.
+
+        Local control knows most (app, input, Home, Art Mode). Without it the
+        foreground app and IP Control's HDMI input are what is left; a TV that
+        cannot say is treated as idle, as before.
+        """
+        coordinator = self.coordinator
+        if (ocf := coordinator.ocf_state()) is not None:
+            if ocf.art_mode:
+                return True
+            if ocf.content_input not in (None, "webapp"):
+                return False  # Live TV or an HDMI input
+            return ocf.app_id in (None, TV_HOME_APP)
+        data = coordinator.data
+        if data.app_id not in (None, TV_HOME_APP):
+            return False  # Samstream or another app on screen
+        return not (data.ip_input or "").startswith("HDMI")
 
     async def _async_auto_update(self) -> None:
         latest, installed = self.latest_version, self.installed_version

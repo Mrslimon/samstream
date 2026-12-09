@@ -319,17 +319,21 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         # Waiting behind a switch in progress would count as silence.
         if client.busy:
             return self.data.ip_input if self.data else None
+        started = time.monotonic()
         try:
             async with asyncio.timeout(IP_CONTROL_POLL_TIMEOUT):
                 value = await client.input_source()
         except SamstreamAuthError:
+            self.note_contact("ip control: token refused", None, started)
             self.async_ip_control_rejected()
         except (SamstreamConnectionError, TimeoutError) as err:
+            self.note_contact("ip control: no answer", type(err).__name__, started)
             self.async_ip_control_silent()
             _LOGGER.debug("No IP Control from %s: %s", self.config_entry.title, err)
         except SamstreamError as err:
             # Refused in this state (Art Mode, for one): ask again next time.
             self.ip_answered = True
+            self.note_contact("ip control: input refused", str(err), started)
             _LOGGER.debug("No input from %s: %s", self.config_entry.title, err)
         else:
             self.ip_answered = True
@@ -348,6 +352,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 return await client.channel()
         except (SamstreamError, TimeoutError) as err:
             # Extra detail only: the input read decides about backing off.
+            self.note_contact("ip control: channel failed", type(err).__name__)
             _LOGGER.debug("No channel from %s: %s", self.config_entry.title, err)
         return None
 

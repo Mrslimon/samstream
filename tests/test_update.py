@@ -240,6 +240,36 @@ async def test_auto_update_waits_while_samstream_is_on_screen(
 
 
 @pytest.mark.parametrize(
+    ("foreground", "ip_input", "idle"),
+    [
+        (replace(YOUTUBE, visible=True), None, False),  # Netflix, YouTube, ...
+        (None, "HDMI1", False),  # an HDMI input (IP Control)
+        (None, "TV", True),  # Home or Live TV: IP Control cannot tell
+        (None, None, True),
+    ],
+)
+async def test_auto_update_waits_for_another_app_or_input(  # noqa: PLR0913, PLR0917
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    signing: None,
+    foreground: object,
+    ip_input: str | None,
+    idle: bool,  # noqa: FBT001
+) -> None:
+    """The install sends the TV to Home: not over another app or an HDMI input."""
+    mock_tv.foreground_app.return_value = foreground
+    with patch(
+        "custom_components.samstream.update.async_install_package", AsyncMock()
+    ) as install:
+        await _setup(hass, mock_entry, mock_tv, installed="0.0.1")
+        coordinator = mock_entry.runtime_data.coordinator
+        coordinator.async_set_updated_data(replace(coordinator.data, ip_input=ip_input))
+        await hass.async_block_till_done()
+    assert bool(install.await_count) is idle
+
+
+@pytest.mark.parametrize(
     ("installed", "options"),
     [
         ("0.0.1", {"auto_update": False}),  # Switched off.

@@ -56,12 +56,22 @@ async def test_select_input_sends_the_token() -> None:
     }
 
 
-@pytest.mark.parametrize("code", [-32010, -32700])
-async def test_unknown_token_never_pairs_again(code: int) -> None:
-    send = AsyncMock(return_value={"error": {"code": code}})
+async def test_unknown_token_never_pairs_again() -> None:
+    send = AsyncMock(return_value={"error": {"code": -32010}})
     with patch.object(IpControl, "_send", send), pytest.raises(SamstreamAuthError):
         await _client(token="old", port=1516).input_source()
     send.assert_awaited_once()
+
+
+async def test_parse_error_is_a_refusal_not_a_revoked_token() -> None:
+    """-32700 would raise the "IP Control was refused" repair on a good token."""
+    send = AsyncMock(return_value={"error": {"code": -32700}})
+    with (
+        patch.object(IpControl, "_send", send),
+        pytest.raises(IpControlRefusedError) as err,
+    ):
+        await _client(token="abc", port=1516).input_source()
+    assert err.value.code == -32700
 
 
 async def test_refusal_keeps_the_code() -> None:

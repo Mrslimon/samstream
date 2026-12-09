@@ -676,7 +676,7 @@ control → Remove**, without deleting the device.
 
 - The media player and most sensors check the TV every 10 seconds (power, volume, mute,
   current app, playing or paused); change this from 3 to 300 seconds under **Configure → Network**. The app list
-  refreshes every 6 hours, or on demand.
+  refreshes every 30 minutes, or on demand.
 - With **local control** paired, the TV connects to Home Assistant's local OCF endpoint and
   pushes changes as they happen (power, input, app on screen and most diagnostic sensors).
   What it does not push (channel, picture and sound mode) is re-read every 20 seconds. Volume

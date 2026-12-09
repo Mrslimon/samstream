@@ -412,6 +412,7 @@
     },
     "error": {
       "invalid_address": "Enter an IPv4 address such as 192.168.1.255.",
+      "wol_target_is_tv": "A sleeping TV cannot hear a packet sent to its own address. Use the network's broadcast address (such as 192.168.1.255).",
       "sign_in_timeout": "No sign-in arrived within 10 minutes.",
       "sign_in_failed": "The sign-in answer could not be used. Check that you pasted the whole code value.",
       "samsung_refused": "Samsung did not issue the certificate. Sign in again; if it keeps failing, see the Home Assistant log.",
