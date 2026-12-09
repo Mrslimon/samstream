@@ -2,6 +2,13 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b2 (2026-12-09, beta)
+
+### 📺 Older Tizen local control, and a hint about the Samsung sign-in
+
+- **Changed:** Local control setup on an older TV (Tizen 5, 2019) now checks that the TV moved on after the cloud address was saved. If it did not, setup writes the address again, up to three times, before it gives up. This is meant for a TV that accepted the PIN and saved the address but never connected (#34). It follows the notes from a TV that needed several writes. It is not tested on a Tizen 5 TV.
+- **Fixed:** The Developer Mode step in setup now says that installing the Samstream app needs a one-time Samsung account sign-in. It is done in **Samstream → Configure → App signing → Sign in with Samsung**, not on the TV. Local control alone needs no Samsung account (#32).
+
 ## 0.5.1b1 (2026-12-09, beta)
 
 ### 🚪 Tall corner box and a one-line LAN helper

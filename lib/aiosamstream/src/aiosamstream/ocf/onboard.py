@@ -611,6 +611,20 @@ def _add_cloud_ace(coap: _SecureCoap, obt_uuid: str, cloud_uuid: str) -> None:
     )
 
 
+# EasySetup `ps` values seen once the TV is dialing the cloud (docs 14.7, section 6).
+_PS_DIALING = frozenset({4, 8})
+
+
+def _easy_setup_state(coap: _SecureCoap) -> int | None:
+    """Return the TV's EasySetup `ps`, or None when it cannot be read."""
+    try:
+        state = coap.get(EASY_SETUP)
+    except Exception:  # noqa: BLE001 - a diagnostic read must never fail onboarding
+        return None
+    ps = state.get("ps") if isinstance(state, dict) else None
+    return ps if isinstance(ps, int) else None
+
+
 def _point_cloud(coap: _SecureCoap, cis: str, access_token: str) -> None:
     """Write `cis` after opening a provisioning session (section 14.7 kick)."""
     conf = {
@@ -632,8 +646,15 @@ def _point_cloud(coap: _SecureCoap, cis: str, access_token: str) -> None:
         time.sleep(1)
         current = coap.get(CLOUD_CONF)
         if isinstance(current, dict) and current.get("cis") == cis:
-            _LOGGER.debug("onboard: cis stored on attempt %d", attempt + 1)
-            return
+            ps = _easy_setup_state(coap)
+            _LOGGER.debug(
+                "onboard: cis stored on attempt %d, EasySetup ps=%s", attempt + 1, ps
+            )
+            # A stored cis is not enough on some TVs (2019 Tizen 5, #34): the
+            # TV only dials once EasySetup ps has moved on (docs 14.7 needed up
+            # to three writes). Keep kicking while ps has not moved.
+            if ps is None or ps in _PS_DIALING or attempt == 2:
+                return
     msg = "the TV did not store the cloud address (cis); retry after re-provisioning"
     raise OcfOnboardError(msg)
 
