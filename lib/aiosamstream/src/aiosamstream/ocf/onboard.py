@@ -613,6 +613,7 @@ def _add_cloud_ace(coap: _SecureCoap, obt_uuid: str, cloud_uuid: str) -> None:
 
 # EasySetup `ps` values seen once the TV is dialing the cloud (docs 14.7, section 6).
 _PS_DIALING = frozenset({4, 8})
+_KICKS = 3  # cis writes to try (docs 14.7)
 
 
 def _easy_setup_state(coap: _SecureCoap) -> int | None:
@@ -636,7 +637,7 @@ def _point_cloud(coap: _SecureCoap, cis: str, access_token: str) -> None:
         "x.com.samsung.refreshtoken": access_token,
         "x.com.samsung.iatt": 1,
     }
-    for attempt in range(3):
+    for attempt in range(_KICKS):
         session_id = f"samstream{int(time.time() * 10) % 1000000:06d}"
         begin = {_PROV + "sessionid": session_id}
         agree = {_PROV + "tncagreed": True, _PROV + "sessionid": session_id}
@@ -653,7 +654,7 @@ def _point_cloud(coap: _SecureCoap, cis: str, access_token: str) -> None:
             # A stored cis is not enough on some TVs (2019 Tizen 5, #34): the
             # TV only dials once EasySetup ps has moved on (docs 14.7 needed up
             # to three writes). Keep kicking while ps has not moved.
-            if ps is None or ps in _PS_DIALING or attempt == 2:
+            if ps is None or ps in _PS_DIALING or attempt == _KICKS - 1:
                 return
     msg = "the TV did not store the cloud address (cis); retry after re-provisioning"
     raise OcfOnboardError(msg)
