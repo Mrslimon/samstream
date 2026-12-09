@@ -2,6 +2,27 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.0 (2026-12-09)
+
+### 🧰 Reset a stuck TV, sensor switches, and many fixes
+
+- **New:** Reset the TV's SmartThings owner from Home Assistant, in the local control setup (the **Reset the TV's owner** option). The TV shows an OK pop-up that you must answer within 90 seconds. Use it for a TV that stays stuck on a failed pairing (#16). It is a reset, not a promise to fix every pairing problem.
+- **New:** Two switches under Configuration: **Light sensor** and **Dog bark detection** (the TV's own sound sensor listens for barking only), plus a **Dog bark detected** sensor (#21). The light switch was checked on a TV. The bark detection was not tested with a real dog.
+- **New:** `live_badge: false` on `play_stream` and `play_grid` hides the LIVE label. Together with `hud: false` the camera shows with nothing on top (#25).
+- **New:** The TV app shows a **Loading camera** spinner while a camera starts, and its welcome text is easier to read.
+- **New:** The debug log of the corner camera now says where the wait for the first picture went: connection, camera source, ffmpeg, first picture (#30).
+- **Fixed:** With IP Control and no local control, a camera over an HDMI input now goes back to that HDMI input when it ends (#29). Checked on a 2023 QN800C with Home, Live TV and apps, not with a connected HDMI device.
+- **Fixed:** The TV app update no longer installs while another app or an HDMI input is on screen. It waits for Home or Art Mode.
+- **Fixed:** A TV that does not give its input names is asked only a few times in a row, so the Allow pop-up stops coming back (#33, #11). The Sources button still asks.
+- **Fixed:** IP Control answering "Parse error" is no longer taken for a revoked token, so it no longer raises the repair.
+- **Fixed:** The IP Control answers and failures now show in the diagnostics contact log, so reports can say whether the TV answered.
+- **Fixed:** The Wake-on-LAN target cannot be the TV's own address (a sleeping TV does not hear a packet sent there). Use the network's broadcast address (#12).
+- **Fixed:** The TV app's **Play camera** button no longer resumes a stream that ended with its play. With no cameras set up, the home screen says how to add one.
+- **Fixed:** A repeated `play_stream` of the camera already on screen now follows its `hud` and `live_badge` settings.
+- **Fixed:** The TV app retries a failed connection twice before giving up (the `websocket error` some TVs showed right after an update). This could not be reproduced here, so it is a safety net.
+- **Fixed:** The README says the app list refreshes every 30 minutes (it said 6 hours).
+- **Not planned:** WebRTC camera streams (#26). A go2rtc or ring-mqtt RTSP stream works.
+
 ## 0.4.7b5 (2026-12-07, beta)
 
 ### 🔌 IP Control, and no more home screen flash
