@@ -150,21 +150,23 @@ app stream-end path, `app.ts:471-493`).
 ```python
 ScreenKind = Literal["off", "art", "home", "app", "input", "unknown"]
 
+
 @dataclass(frozen=True)
 class Screen:
     kind: ScreenKind
-    app_id: str | None = None     # kind == "app"
-    input_id: str | None = None   # kind == "input": "HDMI2", "TV"/"dtv"
-    paused: bool | None = None    # app only; None = cannot tell
+    app_id: str | None = None  # kind == "app"
+    input_id: str | None = None  # kind == "input": "HDMI2", "TV"/"dtv"
+    paused: bool | None = None  # app only; None = cannot tell
     seen_by: Literal["ocf", "ip", "art", "rest", "power"] = "rest"
+
 
 @dataclass
 class Takeover:
     screen: Screen
-    restore: bool                 # return_to_previous of the FIRST call
-    paused_by_us: bool            # we sent Pause
-    generation: int               # bumped per takeover; stale callbacks no-op
-    first_seq: int                # any TV report with seq >= first_seq belongs here
+    restore: bool  # return_to_previous of the FIRST call
+    paused_by_us: bool  # we sent Pause
+    generation: int  # bumped per takeover; stale callbacks no-op
+    first_seq: int  # any TV report with seq >= first_seq belongs here
 ```
 
 ### One reader: `async def read_screen() -> Screen`
