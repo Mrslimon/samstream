@@ -36,6 +36,9 @@ These people sent code, documentation or a discovery that is now part of Samstre
   long ([security advisory](https://github.com/Mrslimon/samstream/security/advisories/GHSA-r7px-j7hw-gq89)).
   Fixed in 0.4.6. Also documented the corner camera on a 2020 Q70T
   ([#22](https://github.com/Mrslimon/samstream/pull/22)).
+- [rouxton](https://github.com/rouxton) found why "Fully off" did nothing on recent Frame firmware and
+  fixed it by repeating the Power press the way Home Assistant's own Samsung TV integration does
+  ([#35](https://github.com/Mrslimon/samstream/issues/35), [#36](https://github.com/Mrslimon/samstream/pull/36)).
 
 ### Thanks
 

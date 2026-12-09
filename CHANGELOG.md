@@ -2,9 +2,11 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
-## Unreleased
+## 0.5.1b3 (2026-12-09, beta)
 
-- **Fixed:** With **Turning the Frame off** set to **Fully off**, turning a Frame off now really switches it off. It used to send one held Power press, which recent Frame firmware reads as a short press: the TV went to or left Art Mode, or stayed in the app on screen. Power is now pressed 40 times, 0.1 s apart, then released, as Home Assistant's own Samsung TV integration does. On a 2024 Frame (TQ55LS03) that sequence, sent by the core integration, switches the TV fully off; this build was checked with unit tests only.
+### 🖼️ Frame: Fully off really turns it off
+
+- **Fixed:** With **Turning the Frame off** set to **Fully off**, turning a Frame off now really switches it off. It used to send one held Power press, which recent Frame firmware reads as a short press: the TV went to or left Art Mode, or stayed in the app on screen. Power is now pressed 40 times, 0.1 s apart, then released, as Home Assistant's own Samsung TV integration does. Found and fixed by [@rouxton](https://github.com/rouxton) ([#35](https://github.com/Mrslimon/samstream/issues/35), [#36](https://github.com/Mrslimon/samstream/pull/36)), who saw the same sequence switch a 2024 Frame (TQ55LS03) off through the core integration. This build is checked by unit tests only; please report back on a Frame.
 
 ## 0.5.1b2 (2026-12-09, beta)
 
