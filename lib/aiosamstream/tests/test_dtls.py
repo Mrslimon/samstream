@@ -7,7 +7,6 @@ implementation and check the record layer round-trips.
 
 import hashlib
 import hmac as _hmac
-import socket
 
 import pytest
 from aiosamstream import OcfError
@@ -95,33 +94,31 @@ def test_client_hello_frames_a_valid_handshake_header() -> None:
     assert int.from_bytes(message[9:12], "big") == length  # fragment_length
 
 
+class _FakeSocket:
+    """A UDP socket stand-in: answers each send with `reply`, or times out."""
+
+    def __init__(self, reply: bytes | None) -> None:
+        self._reply = reply
+        self._pending = False
+
+    def sendto(self, data: bytes, _addr: tuple[str, int]) -> None:
+        self._pending = self._reply is not None
+
+    def recvfrom(self, _size: int) -> tuple[bytes, tuple[str, int]]:
+        if not self._pending or self._reply is None:
+            raise TimeoutError
+        self._pending = False
+        return self._reply, ("192.0.2.1", 1)
+
+    def close(self) -> None:
+        pass
+
+
 def _run_handshake_against(reply: bytes | None) -> str:
-    """Point the client at a local UDP socket that answers with `reply` (or not)."""
-    server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    server.bind(("127.0.0.1", 0))
-    server.settimeout(0.05)
-    port = server.getsockname()[1]
-    client = dtls.DtlsPskClient("127.0.0.1", port, b"id", b"\x00" * 16)
-    client.connect()
-    client._sock.settimeout(0.05)  # noqa: SLF001
-    original_send = client._send  # noqa: SLF001
-
-    def send_and_answer(data: bytes) -> None:
-        original_send(data)
-        if reply is not None:
-            try:
-                _, peer = server.recvfrom(4096)
-            except TimeoutError:
-                return
-            server.sendto(reply, peer)
-
-    client._send = send_and_answer  # type: ignore[method-assign]  # noqa: SLF001
-    try:
-        with pytest.raises(OcfError) as caught:
-            client.handshake()
-    finally:
-        client.close()
-        server.close()
+    client = dtls.DtlsPskClient("192.0.2.1", 1, b"id", b"\0" * 16)
+    client._sock = _FakeSocket(reply)  # type: ignore[assignment]  # noqa: SLF001
+    with pytest.raises(OcfError) as caught:
+        client.handshake()
     return str(caught.value)
 
 
