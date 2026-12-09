@@ -160,6 +160,7 @@ class DtlsPskClient:
         self._timeout = timeout
         self._sock: socket.socket | None = None
         self._records: list[tuple[int, bytes]] = []  # parsed, not yet consumed
+        self._seen: list[str] = []  # what the TV sent, for the failure message
 
         self._client_random = b""
         self._server_random = b""
@@ -224,7 +225,14 @@ class DtlsPskClient:
             body = self._await_handshake(_HELLO_VERIFY_REQUEST)
             if body is not None:  # body: ProtocolVersion(2) + cookie<0..255>
                 return body[3 : 3 + body[2]]
-        _fail("no HelloVerifyRequest from the TV")
+        _fail(f"no HelloVerifyRequest from the TV ({self._describe_traffic()})")
+
+    def _describe_traffic(self) -> str:
+        """Say what reached us, so a silent TV and a refusing TV look different."""
+        target = f"sent to {self._ip}:{self._port}"
+        if not self._seen:
+            return f"nothing came back, {target}"
+        return f"{target}; received: " + ", ".join(dict.fromkeys(self._seen))
 
     def _send_second_hello(self, cookie: bytes) -> None:
         self._flight = self._record(_HANDSHAKE, self._client_hello(cookie))
@@ -237,7 +245,7 @@ class DtlsPskClient:
                 return self._server_point
             if attempt + 1 < _HANDSHAKE_RETRIES:
                 self._send(self._flight)  # retransmit our ClientHello
-        _fail("incomplete ServerHello flight from the TV")
+        _fail(f"incomplete ServerHello flight from the TV ({self._describe_traffic()})")
 
     def _drain_server_hello(self) -> bool:
         try:
@@ -464,6 +472,7 @@ class DtlsPskClient:
             _fail("socket is not open")
         datagram, (source_ip, source_port) = self._sock.recvfrom(_RECV_BUFFER)
         if source_ip != self._ip:
+            self._seen.append(f"{len(datagram)} bytes from other host {source_ip}")
             return  # not the TV; the caller reads again
         if source_port != self._port:
             # The TV answered from another port; keep talking to that one.
@@ -481,7 +490,16 @@ class DtlsPskClient:
             pos += _RECORD_HEADER + length
             if content_type == _ALERT:
                 _LOGGER.debug("DTLS alert from %s: %s", self._ip, fragment.hex())
+                self._seen.append(f"alert {fragment[:2].hex()} from port {source_port}")
                 continue
+            self._seen.append(
+                f"record type {content_type} ({length} bytes) from port {source_port}"
+                + (
+                    f", handshake {fragment[0]}"
+                    if content_type == _HANDSHAKE and fragment
+                    else ""
+                )
+            )
             if epoch >= 1 and content_type != _CHANGE_CIPHER_SPEC:
                 fragment = self._decrypt(content_type, epoch, seq, fragment)
             self._records.append((content_type, fragment))

@@ -2,6 +2,12 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b4 (2026-12-09, beta)
+
+### 🔎 Local control: say what the TV sent back
+
+- **Changed:** When the TV does not answer the first step of local control pairing, the error now says what reached Home Assistant: nothing at all, or a refusal with its alert code, and from which port. It was only "no HelloVerifyRequest from the TV" before. Nothing about pairing itself changed. This is for a 2018 TV that never gets past the PIN ([#32](https://github.com/Mrslimon/samstream/issues/32)); please run the setup again and paste the full line.
+
 ## 0.5.1b3 (2026-12-09, beta)
 
 ### 🖼️ Frame: Fully off really turns it off

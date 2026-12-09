@@ -7,6 +7,7 @@ implementation and check the record layer round-trips.
 
 import hashlib
 import hmac as _hmac
+import socket
 
 import pytest
 from aiosamstream import OcfError
@@ -92,3 +93,47 @@ def test_client_hello_frames_a_valid_handshake_header() -> None:
     assert length == len(message) - 12  # body follows the 12-byte DTLS header
     assert int.from_bytes(message[6:9], "big") == 0  # fragment_offset
     assert int.from_bytes(message[9:12], "big") == length  # fragment_length
+
+
+def _run_handshake_against(reply: bytes | None) -> str:
+    """Point the client at a local UDP socket that answers with `reply` (or not)."""
+    server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    server.bind(("127.0.0.1", 0))
+    server.settimeout(0.05)
+    port = server.getsockname()[1]
+    client = dtls.DtlsPskClient("127.0.0.1", port, b"id", b"\x00" * 16)
+    client.connect()
+    client._sock.settimeout(0.05)  # noqa: SLF001
+    original_send = client._send  # noqa: SLF001
+
+    def send_and_answer(data: bytes) -> None:
+        original_send(data)
+        if reply is not None:
+            try:
+                _, peer = server.recvfrom(4096)
+            except TimeoutError:
+                return
+            server.sendto(reply, peer)
+
+    client._send = send_and_answer  # type: ignore[method-assign]  # noqa: SLF001
+    try:
+        with pytest.raises(OcfError) as caught:
+            client.handshake()
+    finally:
+        client.close()
+        server.close()
+    return str(caught.value)
+
+
+def test_silent_tv_is_named_in_the_error() -> None:
+    message = _run_handshake_against(None)
+    assert "no HelloVerifyRequest" in message
+    assert "nothing came back" in message
+
+
+def test_refusing_tv_alert_is_named_in_the_error() -> None:
+    # DTLS 1.2 record: alert (21), epoch 0, seq 0, length 2: fatal handshake_failure.
+    alert = bytes([21, 0xFE, 0xFD, 0, 0]) + bytes(6) + b"\x00\x02" + b"\x02\x28"
+    message = _run_handshake_against(alert)
+    assert "no HelloVerifyRequest" in message
+    assert "alert 0228" in message
