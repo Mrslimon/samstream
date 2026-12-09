@@ -2,6 +2,14 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b1 (2026-12-09, beta)
+
+### 🚪 Tall corner box and a one-line LAN helper
+
+- **New:** `corner_orientation: portrait` on `play_stream` shows the corner camera as a tall box, for a doorbell that films upright. Three sizes follow `corner_size`: small, medium and large (#31). Checked on a 2023 QN800C over YouTube. Not tested with a real portrait doorbell.
+- **New:** The local control setup shows one line to run on a computer with no browser, for example a server you reach over SSH. It downloads the LAN helper from Home Assistant's address and starts it (#32). The line is built and unit tested. It has not been run on a headless machine.
+- **Fixed:** The README explains a slow corner camera start and how to speed it up with go2rtc preload (#30).
+
 ## 0.5.0 (2026-12-09)
 
 ### 🧰 Reset a stuck TV, sensor switches, and many fixes
