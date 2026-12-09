@@ -246,7 +246,8 @@ export class App {
       this.playing &&
       this.streams[this.current]?.url === payload.stream.url
     ) {
-      // Same camera already on screen: only the text changes, no reload.
+      // Same camera already on screen: the text and the look change, no reload.
+      this.applyLook(payload.stream);
       this.showMessage();
       return;
     }
@@ -303,7 +304,8 @@ export class App {
       "ready",
       this.connection === "connected" || ready,
     );
-    this.el.previewText.textContent = this.text.previewIdle;
+    // No camera to play: say how to add one, instead of a button that does nothing.
+    this.el.previewText.textContent = ready ? this.text.previewIdle : this.text.noCameras;
     this.el.version.textContent = `v${version}`;
     this.el.playButton.textContent = this.text.playCamera;
     this.el.playButton.hidden = !ready;
@@ -480,12 +482,7 @@ export class App {
     );
     this.showMessage();
     // hud: false from HA shows only the picture until a key is pressed.
-    const clean = stream.hud === false;
-    document.body.classList.toggle("clean", clean);
-    this.el.live.hidden = stream.live === false;
-    this.el.hudLabel.textContent = stream.label ?? "";
-    if (clean) clearTimeout(this.hudTimer);
-    else this.showHud(stream.label ?? "");
+    this.applyLook(stream);
     // fit from HA applies to this playback only; the saved fit is not touched.
     player.setFit(stream.fit ?? this.fit);
     player.play(stream.url, stream.lowLatency === true, stream.audio !== false);
@@ -514,6 +511,16 @@ export class App {
         if (token === this.playToken && this.playing) this.back();
       }, END_FALLBACK_MS);
     }, STREAM_END_GRACE_MS);
+  }
+
+  /** Controls, LIVE label and name for the stream on screen (also on a repeat). */
+  private applyLook(stream: CameraStream): void {
+    const clean = stream.hud === false;
+    document.body.classList.toggle("clean", clean);
+    this.el.live.hidden = stream.live === false;
+    this.el.hudLabel.textContent = stream.label ?? "";
+    if (clean) clearTimeout(this.hudTimer);
+    else this.showHud(stream.label ?? "");
   }
 
   /** The "Loading camera" spinner, from the request until the first picture. */
