@@ -624,9 +624,9 @@ PICTURE_SIZES = {
     "medium": (640, 360),
     "large": (880, 496),
     # Tall boxes for doorbells: the same sizes turned on their side (#31).
-    "small_portrait": (270, 480),
-    "medium_portrait": (360, 640),
-    "large_portrait": (496, 880),
+    "small_portrait": (216, 384),
+    "medium_portrait": (288, 512),
+    "large_portrait": (405, 720),
 }
 
 

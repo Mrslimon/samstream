@@ -1001,7 +1001,7 @@ async def test_portrait_corner_box_is_a_tall_size(
             blocking=True,
         )
     assert no_notifier["show"].await_args.args[3]["size"] == "small_portrait"
-    assert stream_relay.PICTURE_SIZES["small_portrait"] == (270, 480)
+    assert stream_relay.PICTURE_SIZES["small_portrait"] == (216, 384)
 
 
 async def test_reconnect_asks_the_camera_for_a_new_source(hass: HomeAssistant) -> None:

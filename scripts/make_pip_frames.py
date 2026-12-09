@@ -22,9 +22,9 @@ SIZES = {
     "medium": (640, 360),
     "large": (880, 495),
     # The same sizes on their side, for a doorbell (#31).
-    "small_portrait": (270, 480),
-    "medium_portrait": (360, 640),
-    "large_portrait": (495, 880),
+    "small_portrait": (216, 384),
+    "medium_portrait": (288, 512),
+    "large_portrait": (405, 720),
 }
 MARGIN = 32  # canvas around the picture: line, then shadow
 RING = 6

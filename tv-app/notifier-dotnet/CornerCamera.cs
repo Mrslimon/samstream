@@ -41,9 +41,9 @@ namespace Notifier
             { "medium", new Size2D(640, 360) },
             { "large", new Size2D(880, 495) },
             // The same sizes on their side, for a doorbell.
-            { "small_portrait", new Size2D(270, 480) },
-            { "medium_portrait", new Size2D(360, 640) },
-            { "large_portrait", new Size2D(495, 880) },
+            { "small_portrait", new Size2D(216, 384) },
+            { "medium_portrait", new Size2D(288, 512) },
+            { "large_portrait", new Size2D(405, 720) },
         };
 
         // Caption text as a share of the default size.
