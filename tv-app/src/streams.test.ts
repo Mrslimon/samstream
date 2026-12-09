@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseVideoInfo } from "./player";
-import { parseStreams, redactUrl } from "./streams";
+import { isOneShotStream, parseStreams, redactUrl } from "./streams";
 
 describe("parseStreams", () => {
   it("keeps well-formed entries only", () => {
@@ -28,5 +28,12 @@ describe("parseVideoInfo", () => {
       { index: 1, type: "VIDEO", extra_info: '{"fourCC":"H264","Width":"2560","Height":"1440"}' },
     ]);
     expect(info).toEqual({ codec: "H264", width: 2560, height: 1440 });
+  });
+});
+
+describe("one-shot streams", () => {
+  it("knows Home Assistant's relay addresses, which die with their play", () => {
+    expect(isOneShotStream("ws://192.168.1.5:8123/api/samstream/tv/k/stream/a")).toBe(true);
+    expect(isOneShotStream("http://192.168.1.5:1984/api/ws?src=door")).toBe(false);
   });
 });

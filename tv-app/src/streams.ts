@@ -53,3 +53,11 @@ export function parseStreams(raw: string | undefined): CameraStream[] {
 export function redactUrl(url: string): string {
   return url.replace(/\/\/[^/@]*@/, "//***@");
 }
+
+/**
+ * A stream Home Assistant made for one play (its relay address). It is gone once
+ * that play ends, so it must not come back as the "Play camera" button's camera.
+ */
+export function isOneShotStream(url: string): boolean {
+  return url.includes("/api/samstream/");
+}

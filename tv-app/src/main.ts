@@ -14,7 +14,7 @@ import { resolveLanguage, strings } from "./i18n";
 import { parseMedia, parseNotice } from "./notice";
 import { startNotifier } from "./notifier";
 import { fetchSession, loadSettings, xhrFetch } from "./settings";
-import { parseStreams } from "./streams";
+import { isOneShotStream, parseStreams } from "./streams";
 
 function byId<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -37,7 +37,9 @@ function storage(): Storage | undefined {
 function lastStream(haUrl: string | undefined) {
   try {
     const saved = storage()?.getItem("samstream.lastStream");
-    return saved ? parsePayload(JSON.parse(saved), haUrl) : undefined;
+    const payload = saved ? parsePayload(JSON.parse(saved), haUrl) : undefined;
+    // A relay stream died with its play: resuming it shows a name and no picture.
+    return payload && !isOneShotStream(payload.stream.url) ? payload : undefined;
   } catch {
     return undefined;
   }
