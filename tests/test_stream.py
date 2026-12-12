@@ -813,7 +813,7 @@ def test_rtsp_transport_only_for_rtsp(source: str, *, rtsp: bool) -> None:
 
 
 def test_mjpeg_encoder_accepts_non_full_range_pictures() -> None:
-    """Newer ffmpeg refuses the JPEG encoder for a doorbell's 1600x2200 picture (#31)."""
+    """Newer ffmpeg refuses the JPEG encoder for a tall doorbell picture (#31)."""
     args = mjpeg_args("http://gateway/live.annexb", (288, 512), "contain")
     at = args.index("-strict")
     assert args[at + 1] == "unofficial"
