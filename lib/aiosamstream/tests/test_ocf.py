@@ -433,6 +433,42 @@ async def test_session_extras(
     assert "entry" not in server.devices
 
 
+async def test_tv_that_refuses_the_keep_alive_answer(
+    ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
+) -> None:
+    server, device, _ = ocf_cloud
+    assert server.port
+    profile = {"devices": [{"di": DEVICE_ID}]}
+    path = "/oic/account/profile/device"
+
+    async def read_profile(tv: FakeTV) -> Any:
+        tv.send(Message(GET, b"\x07", tuple(path_options(path))))
+        return cbor.loads((await asyncio.wait_for(tv.inbox.get(), 5)).payload)
+
+    tv = FakeTV(server.port)
+    await tv.connect()
+    await tv.sign_in()
+    await tv.call(path, profile)
+    # Until the TV shows it refuses 2.03, it is answered as before.
+    assert await read_profile(tv) == {}
+    reply = await tv.call("/oic/ping", {"inarray": [1, 8, 59]})
+    assert reply.code == VALID
+    reply = await tv.call("/oic/ping", {"in": 8})
+    assert reply.code == VALID
+    # The same ping again: the TV did not take 2.03.
+    reply = await tv.call("/oic/ping", {"in": 8})
+    assert (reply.code, reply.payload) == (CHANGED, b"")
+    assert device.journal[-1]["event"] == "keep-alive"
+
+    # Its next connection is answered that way from the start.
+    again = FakeTV(server.port)
+    await again.connect()
+    await again.sign_in()
+    reply = await again.call("/oic/ping", {"inarray": [1, 8, 59]})
+    assert (reply.code, reply.payload) == (CHANGED, b"")
+    assert await read_profile(again) == profile
+
+
 async def test_every_connection_subscribes_after_a_quick_redial(
     ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
     monkeypatch: pytest.MonkeyPatch,

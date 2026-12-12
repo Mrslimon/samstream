@@ -2,6 +2,12 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b7 (2026-12-12, beta)
+
+### 🖼️ Local control on a 2022 Frame (Tizen 6.5): keeps the connection longer
+
+- **Changed:** A 2022 Frame connected and dropped seconds later ([#37](https://github.com/Mrslimon/samstream/issues/37)). Its owner, @ToBeHH, found two causes: it refuses our answer to its keep-alive, and it hangs up on an empty device profile. Samstream now notices a TV that repeats the same keep-alive and answers it the way that TV accepts, and then also gives it its own device profile back. Other TVs are answered as before. **This is not a full fix yet:** the TV still dropped in the reporter's tests with both changes made by hand.
+
 ## 0.5.1b6 (2026-12-12, beta)
 
 ### 🔎 A TV that goes dead overnight: a fuller diagnostics file

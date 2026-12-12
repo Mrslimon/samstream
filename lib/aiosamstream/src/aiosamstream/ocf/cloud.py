@@ -83,12 +83,16 @@ SIGN_IN = "/oic/account/session"
 TOKEN_REFRESH = "/oic/account/tokenrefresh"
 PUBLISH = "/oic/rd"
 KEEP_ALIVE = "/oic/ping"
+PROFILE = "/oic/account/profile/device"
 
 AUTH_DEADLINE = 15.0  # a connection must sign in within this, or it is closed
 IDLE_PING = 20.0  # send a ping after this much silence; the TV never closes for it
 READ_INTERVAL = 5.0  # register for the state at most this often across reconnects
 REFRESH_INTERVAL = 20.0  # re-read what the TV does not push, and prove it is there
 REQUEST_TIMEOUT = 10.0
+# A TV that accepted a keep-alive sends the next one minutes later; the same ping
+# again within this means it did not take our answer.
+PING_RETRY = 30.0
 MAX_CONNECTIONS = 8
 MAX_PENDING = 64
 # Large enough for the biggest replies (/oic/res); at 1152 the Frame dropped
@@ -241,6 +245,9 @@ class CloudDevice:
         self.replies: dict[str, tuple[int, Any]] = {}
         # Whether sign-in starts our OBSERVE reads of the state resources.
         self.observe_state = True
+        # Set for a TV that refuses 2.03 to its keep-alive (Tizen 6.5, issue #37).
+        self.ping_changed = False
+        self.profile: Any = None  # the device profile such a TV posted to us
         # What happened with this TV's connection, oldest first, for a bug report
         # (UTC times, no addresses): connects, how each connection ended and what
         # went over it, and every change of the TV's power state we were told of.
@@ -560,6 +567,7 @@ class _Session:
         self._bytes_out = 0
         self._bytes_in = 0
         self._pings = 0
+        self._last_ping: tuple[bytes, float] | None = None
         self._asked: Counter[str] = Counter()
 
     def summary(self) -> str:
@@ -698,21 +706,49 @@ class _Session:
         )
         if request.code == GET and request.has(OBSERVE):
             self.subscriptions[path] = request.token
-        if path in self.device.replies:
-            code, answer = self.device.replies[path]
+        self._answer(self.device, request, path, body)
+
+    def _answer(
+        self, device: CloudDevice, request: Message, path: str, body: Any
+    ) -> None:
+        """Reply to what a signed-in TV asks of its cloud."""
+        if path == PROFILE and request.code != GET:
+            device.profile = body
+        if path == KEEP_ALIVE and request.code != GET:
+            self._check_ping_retry(device, request.payload)
+        if path in device.replies:
+            code, answer = device.replies[path]
             observe = request.code == GET and request.has(OBSERVE)
             self._reply(request, code, answer, observe=observe)
+        elif (
+            request.code == GET
+            and path == PROFILE
+            and device.ping_changed
+            and device.profile is not None
+        ):
+            # A Tizen 6.5 TV hangs up on an empty profile; give it its own back.
+            self._reply(request, CONTENT, device.profile, observe=request.has(OBSERVE))
         elif request.code == GET:
             # The TV's own sync GETs must be answered 2.05 (2.04 makes it drop us).
             self._reply(request, CONTENT, {}, observe=request.has(OBSERVE))
         elif path == KEEP_ALIVE:
             # 2.03 with no body, as IoTivity answers; 2.04 {} made the TV hang up
-            # right after it set its keep-alive interval.
-            self._reply(request, VALID)
+            # right after it set its keep-alive interval. A Tizen 6.5 TV wants
+            # 2.04 with no body instead.
+            self._reply(request, CHANGED if device.ping_changed else VALID)
         elif path == PUBLISH:
             self._reply(request, CHANGED, body if isinstance(body, dict) else {})
         else:
             self._reply(request, CHANGED, {})
+
+    def _check_ping_retry(self, device: CloudDevice, ping: bytes) -> None:
+        now = time.monotonic()
+        last, self._last_ping = self._last_ping, (ping, now)
+        if device.ping_changed or last is None:
+            return
+        if last[0] == ping and now - last[1] < PING_RETRY:
+            device.ping_changed = True
+            device.note("keep-alive", "the TV repeated its ping; answering 2.04 now")
 
     def _on_account(self, request: Message, path: str, body: Any) -> None:
         """Sign-up, sign-in and token refresh: the only paths served before sign-in."""
