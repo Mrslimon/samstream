@@ -812,6 +812,14 @@ def test_rtsp_transport_only_for_rtsp(source: str, *, rtsp: bool) -> None:
         assert args[args.index("-i") + 1] == source
 
 
+def test_mjpeg_encoder_accepts_non_full_range_pictures() -> None:
+    """Newer ffmpeg refuses the JPEG encoder for a doorbell's 1600x2200 picture (#31)."""
+    args = mjpeg_args("http://gateway/live.annexb", (288, 512), "contain")
+    at = args.index("-strict")
+    assert args[at + 1] == "unofficial"
+    assert at < args.index("-f")
+
+
 def test_camera_input_options_go_before_the_input() -> None:
     """Raw H.264 (Eufy) is opened with wallclock timestamps, as Home Assistant does."""
     source = "http://gateway/api/cameras/X/live.h264?access_token=t"

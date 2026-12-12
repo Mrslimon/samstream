@@ -696,6 +696,11 @@ def mjpeg_args(
         picture,
         "-q:v",
         "6",
+        # Newer ffmpeg refuses to open the JPEG encoder ("Could not open encoder",
+        # error -22) when the picture is not full-range yuvj420p, as a Eufy
+        # doorbell's 1600x2200 stream gives (#31). This accepts it.
+        "-strict",
+        "unofficial",
         "-f",
         "mpjpeg",
         "pipe:1",

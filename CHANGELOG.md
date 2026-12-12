@@ -2,6 +2,12 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b5 (2026-12-12, beta)
+
+### 🚪 Corner camera: blank picture from a tall doorbell
+
+- **Fixed:** A doorbell that sends a 1600x2200 picture (a Eufy, [#31](https://github.com/Mrslimon/samstream/issues/31)) showed a blank corner box. The log said "Could not open encoder" and no picture ever reached the TV. Samstream now tells ffmpeg to accept that kind of picture when it makes the JPEG frames. I could not reproduce it with my own ffmpeg, so this is not confirmed on a real doorbell: please test and report back.
+
 ## 0.5.1b4 (2026-12-09, beta)
 
 ### 🔎 Local control: say what the TV sent back

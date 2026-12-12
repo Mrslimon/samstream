@@ -225,7 +225,7 @@ wheels = [
 
 [[package]]
 name = "aiosamstream"
-version = "0.5.1b4"
+version = "0.5.1b5"
 source = { editable = "lib/aiosamstream" }
 dependencies = [
     { name = "aiohttp" },
