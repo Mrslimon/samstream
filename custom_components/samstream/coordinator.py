@@ -104,7 +104,7 @@ class SamstreamState:
 
 def _cause_text(err: BaseException) -> str:
     """Name an error and what caused it, e.g. `HttpApiError < ClientConnectorError`."""
-    names = []
+    names: list[str] = []
     seen: BaseException | None = err
     while seen is not None and len(names) < 4:  # noqa: PLR2004
         name = type(seen).__name__
