@@ -68,6 +68,24 @@ async def test_standby_then_unreachable(
     assert hass.states.get(DEV_MODE).state == "on"
 
 
+@pytest.mark.usefixtures("setup_entry")
+async def test_no_answer_is_logged_with_its_cause_and_ports(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, mock_tv: MagicMock
+) -> None:
+    """The contact log says why the TV did not answer, for a TV that dies at night."""
+    error = SamstreamConnectionError("gone")
+    error.__cause__ = ConnectionRefusedError(111, "refused")
+    mock_tv.device_info.side_effect = error
+    await _poll(hass)
+
+    last = mock_entry.runtime_data.coordinator.contact_log[-1]
+    assert last["event"] == "poll: no answer"
+    assert last["detail"] == (
+        "SamstreamConnectionError < ConnectionRefusedError errno 111; "
+        "8001 timeout, 8002 timeout"
+    )
+
+
 @pytest.mark.usefixtures("entity_registry_enabled_by_default")
 async def test_unknown_info_makes_diagnostics_unavailable(
     hass: HomeAssistant, mock_entry: MockConfigEntry, mock_tv: MagicMock
@@ -348,7 +366,7 @@ async def test_contact_log_is_bounded(
     coordinator = setup_entry.runtime_data.coordinator
     for number in range(500):
         coordinator.note_contact(f"event {number}")
-    assert len(coordinator.contact_log) == 200
+    assert len(coordinator.contact_log) == 400
     assert coordinator.contact_log[-1]["event"] == "event 499"
 
 

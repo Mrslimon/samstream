@@ -21,7 +21,9 @@ import hmac
 import logging
 import os
 import time
+from collections import Counter, deque
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from aiosamstream.exceptions import OcfError, OcfNotConnectedError
@@ -239,6 +241,20 @@ class CloudDevice:
         self.replies: dict[str, tuple[int, Any]] = {}
         # Whether sign-in starts our OBSERVE reads of the state resources.
         self.observe_state = True
+        # What happened with this TV's connection, oldest first, for a bug report
+        # (UTC times, no addresses): connects, how each connection ended and what
+        # went over it, and every change of the TV's power state we were told of.
+        self.journal: deque[dict[str, Any]] = deque(maxlen=300)
+
+    def note(self, event: str, detail: str | None = None) -> None:
+        """Add one line to the journal."""
+        self.journal.append(
+            {
+                "at": datetime.now(UTC).isoformat(timespec="seconds"),
+                "event": event,
+                "detail": detail,
+            }
+        )
 
     @property
     def connected(self) -> bool:
@@ -261,18 +277,22 @@ class CloudDevice:
         self.host = session.peer
         self.last_seen = time.monotonic()
         self._connected.set()
+        self.note("connected")
         self._notify(self)
 
     def _detach(self, session: _Session) -> None:
         if self._session is session:
             self._session = None
             self._connected.clear()
+            self.note("disconnected", session.summary())
             self._notify(self)
 
     def _update(self, href: str, body: Any) -> None:
         self.last_seen = time.monotonic()
         state = apply(self.state, href, body)
         if state != self.state:
+            if state.power != self.state.power:
+                self.note("tv power", f"{self.state.power} -> {state.power}")
             self.state = state
             self._notify(self)
 
@@ -534,6 +554,23 @@ class _Session:
         self._observe_seq = 1
         self.device: CloudDevice | None = None
         self._opened = time.monotonic()
+        # What went over this connection, for `summary`.
+        self._sent = 0
+        self._received = 0
+        self._bytes_out = 0
+        self._bytes_in = 0
+        self._pings = 0
+        self._asked: Counter[str] = Counter()
+
+    def summary(self) -> str:
+        """One line on this connection: its length, traffic and what the TV asked."""
+        asked = ", ".join(f"{p} x{n}" for p, n in self._asked.most_common(6))
+        return (
+            f"lasted {time.monotonic() - self._opened:.0f} s; we sent "
+            f"{self._sent} messages ({self._bytes_out} bytes, {self._pings} of them "
+            f"pings), the TV sent {self._received} ({self._bytes_in} bytes); "
+            f"the TV asked: {asked or 'nothing'}"
+        )
 
     def close(self) -> None:
         self._writer.close()
@@ -552,7 +589,10 @@ class _Session:
             len(message.payload),
         )
         if not self._writer.is_closing():
-            self._writer.write(encode(message))
+            data = encode(message)
+            self._sent += 1
+            self._bytes_out += len(data)
+            self._writer.write(data)
 
     def _reply(
         self, request: Message, code: int, body: Any = None, *, observe: bool = False
@@ -638,6 +678,8 @@ class _Session:
     def _on_request(self, request: Message) -> None:
         path = request.path
         body = _decode(request.payload)
+        if path not in (SIGN_UP, SIGN_IN, TOKEN_REFRESH):
+            self._asked[path] += 1
         if path in (SIGN_UP, SIGN_IN, TOKEN_REFRESH):
             self._on_account(request, path, body)
             return
@@ -745,11 +787,14 @@ class _Session:
                 async with asyncio.timeout(IDLE_PING):
                     chunk = await self._reader.read(8192)
             except TimeoutError:
+                self._pings += 1
                 self._send(Message(PING, os.urandom(2)))
                 continue
             if not chunk:
                 return
+            self._bytes_in += len(chunk)
             for message in self._frames.feed(chunk):
+                self._received += 1
                 self._dispatch(message)
             await self._writer.drain()
 

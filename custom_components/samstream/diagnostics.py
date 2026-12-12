@@ -132,6 +132,8 @@ async def async_get_config_entry_diagnostics(
             # regular check (a repeated line is counted, with the slowest answer)
             # and the power commands it sent. Times are UTC.
             "contact_log": list(coordinator.contact_log),
+            # When that log began (Samstream loaded or Home Assistant restarted).
+            "contact_log_started": coordinator.log_started,
             "apps": {
                 "source": coordinator.app_source,
                 "count": len(coordinator.apps),
@@ -152,6 +154,9 @@ async def async_get_config_entry_diagnostics(
                 "problem": service.problem,
                 "address": service.cis(),
                 "tv_connected": device.connected if device else None,
+                # Connects, how each connection ended and what went over it, and
+                # power changes the TV reported, oldest first (UTC).
+                "journal": list(device.journal) if device else None,
                 "state": asdict(state.ocf) if state.ocf else None,
                 "resources": await _ocf_resources(device),
             },

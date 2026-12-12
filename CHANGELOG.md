@@ -2,6 +2,12 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b6 (2026-12-12, beta)
+
+### 🔎 A TV that goes dead overnight: a fuller diagnostics file
+
+- **New:** **Download diagnostics** now says what happened to the TV's connection during the night, so the next report shows the cause. The file lists every time the TV connected to or left local control (with how long it lasted and how much was sent each way), each power change the TV reported, and, when the TV does not answer the regular check, why: the error and whether the TV's ports refuse a connection (the TV is awake) or time out (its network is gone). It also says when the log began. The log keeps 400 lines (was 200) and nothing about the TV changes. This is for a Frame that is dead in the morning until the power is cut ([#12](https://github.com/Mrslimon/samstream/issues/12)).
+
 ## 0.5.1b5 (2026-12-12, beta)
 
 ### 🚪 Corner camera: blank picture from a tall doorbell

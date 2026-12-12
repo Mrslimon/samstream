@@ -69,7 +69,11 @@ IP_CONTROL_RETRY = 60
 SOURCES_RETRY_SECONDS = 300
 SOURCES_MAX_FAILURES = 3
 # Lines kept in the contact log (the same line repeated counts as one).
-CONTACT_LOG_SIZE = 200
+CONTACT_LOG_SIZE = 400
+# Ports a TV in deep sleep may still answer on, tried when the regular check gets
+# no answer: refused means its network is up, a timeout means nothing answers.
+PROBE_PORTS = (8001, 8002)
+PROBE_TIMEOUT = 2.0
 
 # How long a camera or message waits to learn which app is on screen.
 FOREGROUND_BUDGET_SECONDS = 6.0
@@ -96,6 +100,19 @@ class SamstreamState:
     ip_input: str | None = None
     # The channel number IP Control reports while the input is the tuner.
     ip_channel: str | None = None
+
+
+def _cause_text(err: BaseException) -> str:
+    """Name an error and what caused it, e.g. `HttpApiError < ClientConnectorError`."""
+    names = []
+    seen: BaseException | None = err
+    while seen is not None and len(names) < 4:  # noqa: PLR2004
+        name = type(seen).__name__
+        if isinstance(seen, OSError) and seen.errno is not None:
+            name += f" errno {seen.errno}"
+        names.append(name)
+        seen = seen.__cause__
+    return " < ".join(names)
 
 
 def default_wol_target(host: str) -> str:
@@ -147,6 +164,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         # What Samstream did with this TV, newest last, for Download diagnostics:
         # a TV that stops answering overnight leaves no other trace.
         self.contact_log: deque[dict[str, Any]] = deque(maxlen=CONTACT_LOG_SIZE)
+        self.log_started = dt_util.utcnow().isoformat(timespec="seconds")
         # Installed apps (id -> name the TV reports), refreshed while the TV is on.
         self.apps: dict[str, str] = {}
         self.app_versions: dict[str, str | None] = {}
@@ -255,16 +273,36 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             }
         )
 
+    async def _async_probe_ports(self) -> str:
+        """Say what a plain TCP connection to the TV's ports gets, for the log.
+
+        Tells a TV whose network is gone (a timeout, or no route) from one that
+        is awake and only refusing the check (refused).
+        """
+        host = self.config_entry.data[CONF_HOST]
+
+        async def probe(port: int) -> str:
+            try:
+                async with asyncio.timeout(PROBE_TIMEOUT):
+                    _, writer = await asyncio.open_connection(host, port)
+            except TimeoutError:
+                return f"{port} timeout"
+            except OSError as err:
+                return f"{port} {type(err).__name__} errno {err.errno}"
+            writer.close()
+            return f"{port} open"
+
+        return ", ".join(await asyncio.gather(*(probe(p) for p in PROBE_PORTS)))
+
     async def _async_read_tv(self) -> SamstreamState:
         previous = self.data
         started = time.monotonic()
         try:
             info = await self.tv.device_info()
         except SamstreamConnectionError as err:
-            cause = err.__cause__
             self.note_contact(
                 "poll: no answer",
-                type(cause).__name__ if cause is not None else type(err).__name__,
+                f"{_cause_text(err)}; {await self._async_probe_ports()}",
                 started,
             )
             if previous is not None and previous.is_on:

@@ -45,6 +45,17 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_port_probe() -> Generator[AsyncMock]:
+    """The check for a TV that does not answer opens no real connection."""
+    with patch(
+        "custom_components.samstream.coordinator.SamstreamCoordinator."
+        "_async_probe_ports",
+        AsyncMock(return_value="8001 timeout, 8002 timeout"),
+    ) as probe:
+        yield probe
+
+
+@pytest.fixture(autouse=True)
 def no_notifier() -> Generator[dict[str, AsyncMock]]:
     """No notifier answers: a camera opens full screen unless a test says more."""
     calls = {

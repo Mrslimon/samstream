@@ -298,6 +298,15 @@ async def test_tv_signs_in_and_reports_state(
     await tv.close()
     await _until(lambda: not device.connected)
 
+    # The journal tells a bug report what the connection did.
+    events = [entry["event"] for entry in device.journal]
+    assert events[0] == "connected"
+    assert "tv power" in events
+    assert events[-1] == "disconnected"
+    ended = device.journal[-1]["detail"]
+    assert "we sent" in ended
+    assert "the TV asked:" in ended
+
 
 async def test_unknown_token_is_refused(
     ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
