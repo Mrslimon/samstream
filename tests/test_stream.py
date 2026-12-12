@@ -478,6 +478,34 @@ async def test_relay_transcodes_a_codec_the_tv_cannot_play(
     assert killed[0].is_set()  # the first (unsafe-codec) process was killed
 
 
+async def test_relay_cuts_fragments_at_key_frames_when_asked(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    hass_client_no_auth: ClientSessionGenerator,
+) -> None:
+    """Tizen 3.0 cannot decode a fragment that starts between key frames."""
+    client, path = await open_relay(hass, mock_tv, hass_client_no_auth)
+    ffmpeg = FakeFfmpeg(FTYP + MOOV + MOOF + MDAT)
+
+    with patch(SUBPROCESS, ffmpeg):
+        async with client.ws_connect(path) as socket:
+            await socket.send_str(
+                json.dumps({"type": "mse", "value": "avc1.640029", "keyframes": True})
+            )
+            hello = await socket.receive_json(timeout=5)
+            await socket.receive_bytes(timeout=5)
+        await asyncio.wait_for(ffmpeg.killed.wait(), 5)
+
+    assert hello == {"type": "mse", "value": 'video/mp4; codecs="avc1.640029"'}
+    # Its own encode, even for a codec that could be copied: only that puts a
+    # key frame at the start of every fragment.
+    assert "libx264" in ffmpeg.args
+    assert "-force_key_frames" in ffmpeg.args
+    assert "-frag_duration" not in ffmpeg.args
+    assert "frag_keyframe" in ffmpeg.args[ffmpeg.args.index("-movflags") + 1]
+
+
 async def test_relay_plays_sound_as_aac(
     hass: HomeAssistant,
     setup_entry: MockConfigEntry,

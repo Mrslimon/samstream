@@ -25,6 +25,18 @@ export function supportedCodecs(
   return candidates.filter((codec) => isTypeSupported(`video/mp4; codecs="${codec}"`));
 }
 
+/**
+ * Tizen 3.0 (Chromium 47) fails to decode an MP4 fragment that starts between key
+ * frames: one picture, then MEDIA_ERR_DECODE. Tizen 4.0 (Chromium 56) plays them.
+ * The web app runtime's user agent has no Chrome token there, only the Tizen one.
+ */
+export function needsKeyFrameFragments(userAgent: string): boolean {
+  const tizen = /Tizen (\d+)\./.exec(userAgent);
+  if (tizen !== null) return Number(tizen[1]) < 4;
+  const chrome = /Chrome\/(\d+)/.exec(userAgent);
+  return chrome !== null && Number(chrome[1]) < 56;
+}
+
 function describeRanges(ranges: TimeRanges): string {
   const parts: string[] = [];
   for (let i = 0; i < ranges.length; i++) {
@@ -89,7 +101,12 @@ export class MsePlayer implements StreamPlayer {
     socket.onopen = () => {
       const codecs = supportedCodecs((type) => MediaSource.isTypeSupported(type), withAudio);
       this.callbacks.onStatus(`ws open, offering ${codecs.join(",")}`);
-      socket.send(JSON.stringify({ type: "mse", value: codecs.join(",") }));
+      const request: { type: string; value: string; keyframes?: boolean } = {
+        type: "mse",
+        value: codecs.join(","),
+      };
+      if (needsKeyFrameFragments(navigator.userAgent)) request.keyframes = true;
+      socket.send(JSON.stringify(request));
     };
     socket.onmessage = (event: MessageEvent<string | ArrayBuffer>) => {
       if (typeof event.data !== "string") {

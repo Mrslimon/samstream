@@ -414,9 +414,10 @@ class SamstreamStreamView(HomeAssistantView):
         try:
             offered = await _wait_for_request(socket)
             if offered is not None:
+                codecs, key_frames = offered
                 # An app that cannot play AAC (or predates sound) gets video only.
-                audio = _AAC_CODEC in offered and _sound_wanted(hass, secret)
-                await _serve(socket, source, audio=audio)
+                audio = _AAC_CODEC in codecs and _sound_wanted(hass, secret)
+                await _serve(socket, source, audio=audio, key_frames=key_frames)
         finally:
             await socket.close()
             _drop_heartbeat(socket)
@@ -461,17 +462,19 @@ def _sound_wanted(hass: HomeAssistant, secret: str) -> bool:
     return False
 
 
-async def _wait_for_request(socket: web.WebSocketResponse) -> str | None:
+async def _wait_for_request(socket: web.WebSocketResponse) -> tuple[str, bool] | None:
     """Wait for the app's `{"type": "mse", "value": <codecs>}` request.
 
-    Returns the codecs it offers ("" when it names none), None for no request.
+    Returns the codecs it offers ("" when it names none) and whether it asks
+    for fragments that start on key frames (`"keyframes": true`), None for no
+    request.
     """
     with contextlib.suppress(TimeoutError, ValueError, AttributeError):
         message = await socket.receive(timeout=_REQUEST_TIMEOUT)
         if message.type is aiohttp.WSMsgType.TEXT:
             request = json.loads(message.data)
             if request.get("type") == "mse":
-                return str(request.get("value", ""))
+                return str(request.get("value", "")), request.get("keyframes") is True
     return None
 
 
@@ -722,6 +725,8 @@ _ENCODE_FIT = (
     "scale=w='min(1920,iw)':h='min(1080,ih)'"
     ":force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p"
 )
+_KEY_FRAME_EVERY = "expr:gte(t,n_forced*0.5)"
+_KEY_FRAGMENTS = "empty_moov+default_base_moof+frag_keyframe"
 
 
 def _sound_args(*, audio: bool) -> list[str]:
@@ -773,12 +778,37 @@ def ffmpeg_args(source: str, *, audio: bool = False) -> list[str]:
     ]
 
 
-def transcode_args(source: str, *, audio: bool = False) -> list[str]:
+def transcode_args(
+    source: str, *, audio: bool = False, key_frames: bool = False
+) -> list[str]:
     """Re-encode the video track to a level the TV's MSE client accepts.
 
     Used only once a copy's codec turns out not to be in `_TV_SAFE_AVC_CODECS`
-    (most cameras never hit this; it's the fallback, not the default).
+    (most cameras never hit this; it's the fallback, not the default), or for
+    a TV that needs every fragment to start on a key frame (`key_frames`).
     """
+    fragments = (
+        # Tizen 3.0 fails to decode a fragment that starts between key frames
+        # (MEDIA_ERR_DECODE after the first picture), so cut only at key
+        # frames and make one every half second.
+        [
+            "-force_key_frames",
+            _KEY_FRAME_EVERY,
+            "-f",
+            "mp4",
+            "-movflags",
+            _KEY_FRAGMENTS,
+        ]
+        if key_frames
+        else [
+            "-f",
+            "mp4",
+            "-movflags",
+            "empty_moov+default_base_moof+frag_keyframe",
+            "-frag_duration",
+            "100000",
+        ]
+    )
     return [
         _FFMPEG,
         "-hide_banner",
@@ -807,12 +837,7 @@ def transcode_args(source: str, *, audio: bool = False) -> list[str]:
         "-vf",
         f"{'setpts=PTS-STARTPTS,' if audio else ''}{_ENCODE_FIT}",
         *_sound_args(audio=audio),
-        "-f",
-        "mp4",
-        "-movflags",
-        "empty_moov+default_base_moof+frag_keyframe",
-        "-frag_duration",
-        "100000",
+        *fragments,
         "pipe:1",
     ]
 
@@ -1253,14 +1278,18 @@ _NO_SOUND: dict[str, float] = {}
 
 
 async def _open_stream(
-    source: str, *, audio: bool
+    source: str, *, audio: bool, key_frames: bool = False
 ) -> tuple[asyncio.subprocess.Process, bytes, str]:
     """Start ffmpeg and read up to the init segment; the process dies on failure."""
+    transcoding = key_frames or source in _NEEDS_TRANSCODE
     if source.startswith(GRID_PREFIX):
-        args = grid_args
+        process = await _start_ffmpeg(grid_args(source, audio=audio))
+    elif transcoding:
+        process = await _start_ffmpeg(
+            transcode_args(source, audio=audio, key_frames=key_frames)
+        )
     else:
-        args = transcode_args if source in _NEEDS_TRANSCODE else ffmpeg_args
-    process = await _start_ffmpeg(args(source, audio=audio))
+        process = await _start_ffmpeg(ffmpeg_args(source, audio=audio))
     started = False
     try:
         if process.stdout is None:  # pragma: no cover - PIPE always gives a reader
@@ -1274,7 +1303,7 @@ async def _open_stream(
             _redact(_ffmpeg_input(process)),
             codec,
             "x".join(map(str, video_size(init) or ("?", "?"))),
-            ", re-encoded" if source in _NEEDS_TRANSCODE else ", copied",
+            ", re-encoded" if transcoding else ", copied",
         )
         started = True
     finally:
@@ -1300,14 +1329,22 @@ def _copy_is_safe(codec: str, init: bytes) -> bool:
 
 
 async def _open_playable(
-    source: str, *, audio: bool
+    source: str, *, audio: bool, key_frames: bool = False
 ) -> tuple[asyncio.subprocess.Process, bytes, str]:
-    """Open a stream the TV can decode, transcoding the video if it must be."""
+    """Open a stream the TV can decode, transcoding the video if it must be.
+
+    `key_frames`: the TV needs every fragment to start on a key frame, which
+    only our own encode guarantees, so it is always transcoded.
+    """
     # A grid is always our own encode, at a level the TV takes.
-    transcoding = source in _NEEDS_TRANSCODE or source.startswith(GRID_PREFIX)
+    transcoding = (
+        key_frames or source in _NEEDS_TRANSCODE or source.startswith(GRID_PREFIX)
+    )
     if source.startswith(GRID_PREFIX):
         return await _open_grid(source, audio=audio)
-    process, init, codec = await _open_stream(source, audio=audio)
+    process, init, codec = await _open_stream(
+        source, audio=audio, key_frames=key_frames
+    )
     if not transcoding and not _copy_is_safe(codec, init):
         _LOGGER.debug(
             "TV stream from %s: %s %s not TV-safe, transcoding instead of copying",
@@ -1344,7 +1381,7 @@ async def _read_until_both(reader: asyncio.StreamReader) -> bytes:
 
 
 async def _open_with_sound(
-    source: str,
+    source: str, *, key_frames: bool = False
 ) -> tuple[asyncio.subprocess.Process, bytes, str]:
     """Open with sound, and see both tracks arrive before the TV is told so.
 
@@ -1353,7 +1390,9 @@ async def _open_with_sound(
     # One limit for it all; a grid may first have to find the cameras that fail.
     limit = _AUDIO_START_TIMEOUT * (3 if source.startswith(GRID_PREFIX) else 1)
     async with asyncio.timeout(limit):
-        process, init, codec = await _open_playable(source, audio=True)
+        process, init, codec = await _open_playable(
+            source, audio=True, key_frames=key_frames
+        )
         if b"mp4a" not in init or process.stdout is None:
             return process, init, codec  # This camera has no sound track.
         started = False
@@ -1367,20 +1406,26 @@ async def _open_with_sound(
 
 
 async def _serve(
-    socket: web.WebSocketResponse, source: str, *, audio: bool = False
+    socket: web.WebSocketResponse,
+    source: str,
+    *,
+    audio: bool = False,
+    key_frames: bool = False,
 ) -> None:
     try:
         opened, failed = None, False
         now = asyncio.get_running_loop().time()
         # A grid without a chosen camera has no sound: do not wait for a track
-        # that will not come.
+        # that will not come. Tizen 3.0 fails to decode a live camera's sound in
+        # key-frame fragments (MEDIA_ERR_DECODE after the first picture): picture only.
         if (
             audio
+            and not key_frames
             and (not source.startswith(GRID_PREFIX) or grid_has_sound(source))
             and now >= _NO_SOUND.get(source, 0.0)
         ):
             try:
-                opened = await _open_with_sound(source)
+                opened = await _open_with_sound(source, key_frames=key_frames)
             except (ValueError, EOFError, ConnectionError, TimeoutError) as err:
                 failed = True
                 _LOGGER.debug(
@@ -1388,7 +1433,9 @@ async def _serve(
                     _redact(source),
                     type(err).__name__,
                 )
-        process, init, codec = opened or await _open_playable(source, audio=False)
+        process, init, codec = opened or await _open_playable(
+            source, audio=False, key_frames=key_frames
+        )
         if failed:  # The picture alone works: the sound was the problem.
             _NO_SOUND[source] = now + _NO_SOUND_SECONDS
     except (ValueError, EOFError, ConnectionError) as err:

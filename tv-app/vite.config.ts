@@ -15,7 +15,9 @@ export default defineConfig({
   },
   plugins: [
     // Tizen 4.0 (2018) ships Chromium 56: no ES modules, so emit legacy chunks only.
-    legacy({ targets: ["chrome >= 47"], renderModernChunks: false }),
+    // Tizen 3.0 (2017) runs Chromium 47, whose V8 allows `class` only in strict mode;
+    // Babel thinks Chrome 46+ has classes, so target 45 to have them transpiled.
+    legacy({ targets: ["chrome >= 45"], renderModernChunks: false }),
   ],
   build: {
     outDir: "dist",

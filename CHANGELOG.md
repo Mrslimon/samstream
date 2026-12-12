@@ -2,6 +2,12 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## Unreleased
+
+### 📺 Camera on a 2017 TV (Tizen 3.0): a moving picture instead of one still
+
+- **Fixed:** On a 2017 TV (Tizen 3.0) the camera showed one picture and then stopped with a decode error ([#39](https://github.com/Mrslimon/samstream/issues/39)). The app now loads there, and asks for a stream whose every fragment starts on a key frame, which that TV needs. Home Assistant then re-encodes the camera with a key frame every half second. On Tizen 3.0 the camera plays **without sound**, because the live camera sound still broke playback there. Newer TVs are not affected. Checked on a 2017 Frame (UE65LS003).
+
 ## 0.5.1b7 (2026-12-12, beta)
 
 ### 🖼️ Local control on a 2022 Frame (Tizen 6.5): keeps the connection longer
