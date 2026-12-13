@@ -2,6 +2,10 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## Unreleased
+
+- **Added:** playing or paused on the 2021 AU7100 series (checked on a GU55AU7199, Tizen 6.0), whose decoder line is `imvq-mfc-dec`. It counts about 125 per second while a video plays and 0 when paused. This TV has no line that tells paused from no video, so inside an app with nothing playing it reads as paused; the Home screen still reads as on.
+
 ## 0.5.1b8 (2026-12-13, beta)
 
 ### 📺 Camera on a 2017 TV (Tizen 3.0): a moving picture instead of one still
