@@ -21,8 +21,9 @@ namespace Notifier
     //   sdp_mfc  (QN800C):   a second decoder, ~75/s on Samsung TV Plus, which
     //                        leaves sdp_ovde at 0. Counted with sdp_ovde, or
     //                        live TV would read as paused.
-    //   imvq-mfc-dec (GU55AU7199, 2021, Tizen 6.0, Novatek): playing ~125/s,
-    //                        paused 0, no video 0. No line tells paused from
+    //   imvq-mfc-dec (GU55AU7199, 2021, Tizen 6.0, Novatek): one per frame:
+    //                        ~125/s YouTube, 25/s a 25 fps IPTV stream; paused
+    //                        0, no video 0. No line tells paused from
     //                        no video, so an idle decoder reads as paused; the
     //                        Home screen still shows "on" (media_player.py).
     internal sealed class Playback
@@ -36,7 +37,7 @@ namespace Notifier
         private const long DvPaused = 14;
         private const long OvdePlaying = 10;
         private const long SysiPaused = 20;
-        private const long MfcPlaying = 40;
+        private const long MfcPlaying = 10;
 
         // In order of preference.
         private static readonly string[] Lines = { "sdp_dv", "sdp_ovde", "imvq-mfc-dec" };
