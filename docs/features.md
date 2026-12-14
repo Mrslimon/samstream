@@ -337,6 +337,7 @@ up. The media player's `playback_line` attribute names it:
 |---|---|---|
 | `sdp_dv` | QE55Q64D (Tizen 9), by [@Blacksuite](https://github.com/Blacksuite) | Netflix, YouTube, Plex, Live TV, HDMI, with their own probe app |
 | `sdp_ovde` | QN800C (Tizen 9) | YouTube (playing, paused), Samsung TV Plus (playing), app menus; HDMI not yet |
+| `imvq-mfc-dec` | GU55AU7199 (2021, Tizen 6.0) | YouTube (~125/s playing), a 25 fps IPTV app (25/s), paused 0; paused and no video both read 0, so an app's own menu reads as paused |
 | no attribute | the TV cannot tell, or the notifier is not running | the media player stays `on` / `off` |
 
 Good to know:
