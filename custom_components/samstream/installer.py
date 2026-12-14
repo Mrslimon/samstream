@@ -68,6 +68,9 @@ _KEY_STORE = f"{DOMAIN}.sdb_key"
 BUNDLED_PACKAGE = Path(__file__).parent / "bundled" / "samstream.wgt"
 # The native notifier (.NET, nodisplay) ships alongside the web app and is
 # installed in the same sdb session. It is signed with the same HA identity.
+# The same app built for Tizen 2.x (2015 and 2016 TVs), whose old engine
+# cannot run the normal one.
+BUNDLED_LEGACY_PACKAGE = Path(__file__).parent / "bundled" / "samstream-legacy.wgt"
 BUNDLED_NOTIFIER = Path(__file__).parent / "bundled" / "notifier.tpk"
 # The notifier is a Tizen .NET app, which Samsung TVs run from Tizen 4.0 (2018).
 NOTIFIER_MIN_TIZEN = (4, 0)
@@ -286,6 +289,18 @@ async def async_uninstall_package(
         coordinator.async_update_listeners()
 
 
+async def _async_bundled_package(
+    hass: HomeAssistant, entry: SamstreamConfigEntry
+) -> Path:
+    """Pick the bundled app for this TV's Tizen version."""
+    async with _sdb(hass, entry) as sdb:
+        try:
+            tizen = await sdb.platform_version()
+        except SdbError as err:
+            raise _install_error(entry, None, None, str(err)) from err
+    return BUNDLED_LEGACY_PACKAGE if tizen and tizen < (3, 0) else BUNDLED_PACKAGE
+
+
 async def _async_install(
     hass: HomeAssistant, entry: SamstreamConfigEntry, package: Path | None
 ) -> InstallResult:
@@ -295,7 +310,7 @@ async def _async_install(
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="signing_not_set_up"
             )
-        package = BUNDLED_PACKAGE
+        package = await _async_bundled_package(hass, entry)
     try:
         wgt = await hass.async_add_executor_job(package.read_bytes)
     except OSError as err:

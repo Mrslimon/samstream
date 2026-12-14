@@ -2,6 +2,12 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b10 (2026-12-14, beta)
+
+### 📺 2016 TVs (Tizen 2.4): a TV app of their own
+
+- **New:** A 2016 TV showed a black screen with the Samstream app ([#43](https://github.com/Mrslimon/samstream/issues/43)). Samstream now installs a separate build made for its old engine, from the patch by [@ksleontiev](https://github.com/ksleontiev), who got it working on a UE49KS7000. This port of it has not been tried on a TV yet. The camera plays without sound, and the Home Assistant address must be `http://`. Newer TVs get the same app as before.
+
 ## 0.5.1b9 (2026-12-14, beta)
 
 ### 🛠️ TVs set up by host name, older TVs, and a quiet TV while it is off

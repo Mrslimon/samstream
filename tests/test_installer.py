@@ -25,6 +25,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.network import NoURLAvailableError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.samstream import installer
 from custom_components.samstream.app_signing import async_save_signing
 from custom_components.samstream.const import DOMAIN
 from custom_components.samstream.installer import (
@@ -483,6 +484,35 @@ async def test_old_tv_gets_the_profile_and_no_notifier(
     sdb.install.assert_awaited_once()
     assert sdb.install.await_args.args[1] == SAMSTREAM_APP_ID
     assert sdb.install.await_args.kwargs == {"device_profile": b"<Profile/>"}
+
+
+@pytest.mark.usefixtures("setup_entry")
+@pytest.mark.parametrize(
+    ("version", "legacy"),
+    [((2, 4), True), ((3, 0), False), ((9, 0), False), (None, False)],
+)
+async def test_tizen_2_gets_the_old_engine_build(
+    hass: HomeAssistant,
+    sdb: MagicMock,
+    version: tuple[int, int] | None,
+    *,
+    legacy: bool,
+) -> None:
+    """A 2016 TV shows a black screen with the normal app (issue #43)."""
+    sdb.platform_version.return_value = version
+    await async_save_signing(
+        hass,
+        replace(setup_for(["EXCBZZZZGFIFJSY"]), device_profile=b"<Profile/>"),
+    )
+    with patch.object(
+        installer,
+        "add_package_settings",
+        side_effect=installer.add_package_settings,
+    ) as packaged:
+        await _install_bundled(hass)
+
+    used = installer.BUNDLED_LEGACY_PACKAGE if legacy else installer.BUNDLED_PACKAGE
+    assert packaged.call_args.args[0] == used.read_bytes()
 
 
 @pytest.mark.usefixtures("setup_entry")

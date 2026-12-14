@@ -14,6 +14,9 @@ const MAX_LAG_SECONDS = 1;
 const LIVE_EDGE_OFFSET = 0.2;
 const KEEP_BACK_SECONDS = 5;
 const TRIM_AFTER_SECONDS = 15;
+// Tizen 2.x freezes after a jump into the middle of a group of pictures, so it
+// jumps to the start of the newest fragment, and only when well behind.
+const OLD_MAX_LAG_SECONDS = 4;
 // A full buffer: how much played video still stays while making room.
 const FULL_KEEP_BACK_SECONDS = 1;
 
@@ -35,6 +38,11 @@ export function needsKeyFrameFragments(userAgent: string): boolean {
   if (tizen !== null) return Number(tizen[1]) < 4;
   const chrome = /Chrome\/(\d+)/.exec(userAgent);
   return chrome !== null && Number(chrome[1]) < 56;
+}
+
+/** Tizen 2.x (2015 and 2016 TVs). */
+function isTizen2(userAgent: string): boolean {
+  return /Tizen 2\./.test(userAgent);
 }
 
 function describeRanges(ranges: TimeRanges): string {
@@ -60,6 +68,9 @@ export class MsePlayer implements StreamPlayer {
   private onPlaying: (() => void) | undefined;
   // Set while a stream with sound has not shown yet: opens it again without.
   private withoutSound: (() => void) | undefined;
+  private readonly oldTizen = isTizen2(navigator.userAgent);
+  // Where the newest appended fragment starts (it begins on a key frame).
+  private fragmentStart = 0;
 
   constructor(
     private readonly video: HTMLVideoElement,
@@ -207,12 +218,14 @@ export class MsePlayer implements StreamPlayer {
       this.buffer = buffer;
       this.flush();
       const failed = (error: unknown): void => this.callbacks.onError(`play(): ${String(error)}`);
-      this.video.play().catch((error: unknown) => {
+      // play() returns nothing, not a Promise, on Tizen 2.x.
+      const play = (): Promise<void> | undefined => this.video.play() as Promise<void> | undefined;
+      play()?.catch((error: unknown) => {
         failed(error);
         if (!this.video.muted) {
           // A TV that refuses to start with sound still shows the picture.
           this.video.muted = true;
-          this.video.play().catch(failed);
+          play()?.catch(failed);
         }
       });
     });
@@ -236,6 +249,10 @@ export class MsePlayer implements StreamPlayer {
     const next = this.queue.shift();
     if (next) {
       try {
+        if (this.oldTizen) {
+          const ranges = this.video.buffered;
+          if (ranges.length > 0) this.fragmentStart = ranges.end(ranges.length - 1);
+        }
         buffer.appendBuffer(next);
       } catch (error) {
         if ((error as { name?: string }).name === "QuotaExceededError") {
@@ -275,8 +292,9 @@ export class MsePlayer implements StreamPlayer {
     if (buffer && ranges.length > 0) {
       const start = ranges.start(0);
       const end = ranges.end(ranges.length - 1);
-      if (end - this.video.currentTime > MAX_LAG_SECONDS) {
-        this.video.currentTime = end - LIVE_EDGE_OFFSET;
+      const maxLag = this.oldTizen ? OLD_MAX_LAG_SECONDS : MAX_LAG_SECONDS;
+      if (end - this.video.currentTime > maxLag) {
+        this.video.currentTime = this.oldTizen ? this.fragmentStart : end - LIVE_EDGE_OFFSET;
       }
       // Also with data waiting: a stream of many small pieces (the grid) may never
       // leave the queue empty, and the buffer would fill until it takes no more.

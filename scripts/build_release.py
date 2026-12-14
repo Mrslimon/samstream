@@ -48,6 +48,9 @@ def versions() -> dict[str, str]:
     with zipfile.ZipFile(INTEGRATION / "bundled" / "samstream.wgt") as wgt:
         bundled = wgt.read("config.xml").decode()
 
+    with zipfile.ZipFile(INTEGRATION / "bundled" / "samstream-legacy.wgt") as wgt:
+        legacy = wgt.read("config.xml").decode()
+
     def widget_version(xml: str) -> str:
         found = re.search(r'<widget\b[^>]*\bversion="([^"]+)"', xml)
         return found.group(1) if found else ""
@@ -58,6 +61,7 @@ def versions() -> dict[str, str]:
         "library": lib["project"]["version"],
         "tv_app_source": widget_version(config),
         "tv_app_bundled": widget_version(bundled),
+        "tv_app_legacy": widget_version(legacy),
     }
 
 
@@ -69,7 +73,7 @@ def check(tag: str | None) -> str:
         fail("manifest requires a different aiosamstream than lib/aiosamstream")
     if found["integration"] != found["library"]:
         fail("integration and library versions differ (released together)")
-    if found["tv_app_source"] != found["tv_app_bundled"]:
+    if not found["tv_app_source"] == found["tv_app_bundled"] == found["tv_app_legacy"]:
         fail("bundled TV app is stale: run scripts/bundle_tv_app.py")
     if tag is not None and tag.removeprefix("v") != found["integration"]:
         fail(f"tag {tag} does not match version {found['integration']}")

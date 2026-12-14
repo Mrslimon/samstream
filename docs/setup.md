@@ -28,8 +28,14 @@ into `config/custom_components/`, then do steps 2 and 3.
 - **2020 Q70T (QN65Q70TAFXZA):** reported working by [CCOSTAN](https://github.com/CCOSTAN): the
   native notifier installs and shows a live corner camera preview while a Roku plays over HDMI
   (on a locally patched 0.4.4).
-- **2017 and 2018 (Tizen 3 and 4):** supported since 0.4.0, not yet confirmed on hardware. They
-  have no .NET apps, so no native notifications or corner camera. 2016 and older: untested.
+- **2017 and 2018 (Tizen 3 and 4):** they have no .NET apps, so no native notifications or corner
+  camera. On a 2017 Frame (UE65LS003), [@wbaeck](https://github.com/wbaeck) confirmed install,
+  full-screen camera without sound, text messages, volume and art actions. See the
+  [older TVs table](../README.md#older-tvs-what-we-know-so-far).
+- **2016 (Tizen 2.4):** a separate build of the TV app, installed automatically, since 0.5.1b10
+  (beta). Not confirmed on a TV yet. The camera plays without sound. This TV refuses a
+  self-signed HTTPS certificate, so it needs an `http://` Home Assistant address. 2015 and
+  older: untested.
 - **Local control (OCF)** needs the TV's SmartThings service, which very old models lack. They
   work with everything else.
 

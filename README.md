@@ -51,6 +51,19 @@ popups.
 
 Works on Tizen 9 first and on TVs from 2019 on; see [supported devices](docs/setup.md#supported-devices).
 
+### Older TVs: what we know so far
+
+There is one Samstream for every TV: Home Assistant installs the right TV app by itself.
+
+| TV | What users report | What does not work |
+|---|---|---|
+| **2018** (Tizen 4) | The app installs and opens | Local control: on two TVs it pairs but never connects. No corner camera or native notifications |
+| **2017** (Tizen 3), one 2017 Frame | Install, full-screen camera (no sound), text messages, volume, listing and choosing art | Pictures in messages and source switching; returning to Art Mode is unreliable. The camera grid got a fix in 0.5.1b9 (beta), not tried yet. No corner camera or native notifications. A second 2017 TV could not install the app |
+| **2016** (Tizen 2.4) | One user got a live camera with their own patch; it is built in from 0.5.1b10 (beta) and not yet confirmed | Camera sound; needs an `http://` Home Assistant address |
+| **2015 and older** | Nothing yet | |
+
+Tried one? [Tell us how it went](https://github.com/Mrslimon/samstream/issues).
+
 ## See it in action
 
 <table>

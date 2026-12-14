@@ -11,6 +11,7 @@ dist/
 
 node_modules/
 tv-app/dist/
+tv-app/dist-legacy/
 tv-app/.buildResult/
 *.wgt
 !custom_components/samstream/bundled/*.wgt
