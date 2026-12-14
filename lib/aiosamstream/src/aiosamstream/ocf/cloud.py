@@ -662,9 +662,18 @@ class _Session:
         self._observe_state()
         while not self._writer.is_closing():
             await asyncio.sleep(REFRESH_INTERVAL)
+            if self._tv_is_off():
+                continue
             for href in STATE_RESOURCES:
                 if href == CONTENT_INFO or href in self._unpushed:
                     self._read_again(href)
+
+    def _tv_is_off(self) -> bool:
+        """Tell whether the TV reported power off: then nothing is sent to it.
+
+        A Frame left asking all night was dead in the morning (issue #12).
+        """
+        return self.device is not None and self.device.state.power is False
 
     def _read_again(self, href: str) -> None:
         token = self._reads.get(href)
@@ -823,6 +832,8 @@ class _Session:
                 async with asyncio.timeout(IDLE_PING):
                     chunk = await self._reader.read(8192)
             except TimeoutError:
+                if self._tv_is_off():
+                    continue
                 self._pings += 1
                 self._send(Message(PING, os.urandom(2)))
                 continue

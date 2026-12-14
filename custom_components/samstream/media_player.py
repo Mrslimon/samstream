@@ -991,6 +991,13 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 self._corner_token = token
                 self._log_elapsed("play_stream done, in the corner,", started)
                 return
+        _LOGGER.debug(
+            "%s: full screen (corner %s)",
+            self.entity_id,
+            "asked, but not used: nothing else was playing or the box failed"
+            if corner
+            else "off",
+        )
         with self._timed("stream publish"):
             name = await async_publish_stream(
                 self.hass, entry, source, input_options, camera

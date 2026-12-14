@@ -285,3 +285,9 @@ async def test_install_failure_logs_the_tv_log(
             await sdb.install(b"PK", APP)
 
     assert "(Tizen 9.0). TV log: install SmStrm0001.Samstream" in caplog.text
+
+
+async def test_duid_printed_twice(sdbd: Any) -> None:
+    sdbd.shell["0 getduid"] = ["EXCBZZZZGFIFJSY\nEXCBZZZZGFIFJSY\n"]
+    async with client(sdbd) as sdb:
+        assert await sdb.duid() == "EXCBZZZZGFIFJSY"

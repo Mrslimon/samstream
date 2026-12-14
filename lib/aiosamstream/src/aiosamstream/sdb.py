@@ -258,8 +258,10 @@ class SdbClient:
         for _ in range(_DUID_ATTEMPTS):
             # The first reply after connecting is sometimes empty or truncated.
             reply = (await self.shell("0 getduid")).strip()
-            if re.fullmatch(r"[A-Za-z0-9._-]{8,}", reply):
-                return reply
+            # A 2016 TV (Tizen 2.4) prints it twice, one per line.
+            lines = set(reply.split())
+            if len(lines) == 1 and re.fullmatch(r"[A-Za-z0-9._-]{8,}", min(lines)):
+                return min(lines)
         msg = f"No DUID from {self.host} (got {reply!r})"
         raise SdbError(msg)
 
@@ -300,8 +302,12 @@ class SdbClient:
         and ignored on newer ones.
         """
         facts = await self.capability()
-        tool_path = facts.get("sdk_toolpath", _DEFAULT_TOOL_PATH)
         version = parse_tizen_version(facts.get("platform_version", ""))
+        # Tizen 2.x names no `sdk_toolpath`; the app goes to the developer folder.
+        fallback = (
+            _DEVELOPER_HOME if version and version < (3, 0) else _DEFAULT_TOOL_PATH
+        )
+        tool_path = facts.get("sdk_toolpath", fallback)
         if device_profile and version and needs_device_profile(version):
             folder = (
                 tool_path if version >= _TOOL_PATH_PROFILE_TIZEN else _DEVELOPER_HOME

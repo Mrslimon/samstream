@@ -519,6 +519,27 @@ def _observed(server: OcfCloud) -> dict[bytes, str]:
     return session._observed  # noqa: SLF001
 
 
+async def test_a_tv_that_is_off_is_not_read_again(
+    ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server, device, _ = ocf_cloud
+    assert server.port
+    monkeypatch.setattr(cloud, "REFRESH_INTERVAL", 0.02)
+    monkeypatch.setitem(BODIES, cloud.SWITCH, {"value": False})
+    tv = FakeTV(server.port)
+    await tv.connect()
+    await tv.sign_in()
+    await _until(lambda: device.state.power is False and AUDIO in tv.observed)
+    await asyncio.sleep(0.2)
+    reads = tv.observed.count(AUDIO)
+    await asyncio.sleep(0.2)
+    assert tv.observed.count(AUDIO) == reads
+    device._update(cloud.SWITCH, {"value": True})  # noqa: SLF001
+    await _until(lambda: tv.observed.count(AUDIO) > reads)
+    await tv.close()
+
+
 async def test_release_and_pending_requests(
     ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
 ) -> None:

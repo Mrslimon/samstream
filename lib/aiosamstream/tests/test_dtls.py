@@ -7,6 +7,7 @@ implementation and check the record layer round-trips.
 
 import hashlib
 import hmac as _hmac
+import socket
 
 import pytest
 from aiosamstream import OcfError
@@ -134,3 +135,20 @@ def test_refusing_tv_alert_is_named_in_the_error() -> None:
     message = _run_handshake_against(alert)
     assert "no HelloVerifyRequest" in message
     assert "alert 0228" in message
+
+
+def test_host_name_is_resolved_for_matching_replies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda *_: [(2, 2, 17, "", ("192.0.2.7", 0))]
+    )
+    assert dtls.resolve_ipv4("tv.lan") == "192.0.2.7"
+
+
+def test_unresolvable_host_name_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*_: object) -> None:
+        raise OSError
+
+    monkeypatch.setattr(socket, "getaddrinfo", fail)
+    assert dtls.resolve_ipv4("tv.lan") == "tv.lan"

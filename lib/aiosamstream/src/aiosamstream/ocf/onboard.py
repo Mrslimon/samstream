@@ -40,7 +40,7 @@ from .coap_tcp import (
     is_success,
     parse_body,
 )
-from .dtls import DtlsPskClient
+from .dtls import DtlsPskClient, resolve_ipv4
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -367,6 +367,7 @@ def _discover_multicast(ip: str) -> int | None:
         )
     sock.settimeout(3)
     packet = _build_coap(GET, os.urandom(4), os.urandom(2), 1, RES, None, None)
+    address = resolve_ipv4(ip)
     try:
         for _ in range(4):
             sock.sendto(packet, (_MCAST, _PLAIN_PORT))
@@ -374,7 +375,8 @@ def _discover_multicast(ip: str) -> int | None:
                 datagram, source = sock.recvfrom(16384)
             except TimeoutError:
                 continue
-            if source[0] == ip and (port := _scan_secure_port(datagram)) is not None:
+            port = _scan_secure_port(datagram)
+            if source[0] == address and port is not None:
                 if source[1] != _PLAIN_PORT:
                     _REPLY_PORTS[ip] = source[1]
                 return port

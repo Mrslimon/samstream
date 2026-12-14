@@ -2,9 +2,17 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
-## Unreleased
+## 0.5.1b9 (2026-12-14, beta)
 
-- **Added:** playing or paused on the 2021 AU7100 series (checked on a GU55AU7199, Tizen 6.0), whose decoder line is `imvq-mfc-dec`. It counts once per frame (about 125 per second on YouTube, 25 on a 25 fps stream) and 0 when paused. This TV has no line that tells paused from no video, so inside an app with nothing playing it reads as paused; the Home screen still reads as on.
+### 🛠️ TVs set up by host name, older TVs, and a quiet TV while it is off
+
+- **Fixed:** Local control setup failed with `no HelloVerifyRequest from the TV` when the TV was added by a host name instead of an IP address ([#41](https://github.com/Mrslimon/samstream/issues/41), [#32](https://github.com/Mrslimon/samstream/issues/32)). The same applies to the LAN helper.
+- **Changed:** Local control sends nothing to a TV that reported it is off. This is meant for a Frame that is dead in the morning until the power is cut ([#12](https://github.com/Mrslimon/samstream/issues/12)); it is not confirmed to cure it.
+- **Fixed:** Installing the TV app on a 2016 TV (Tizen 2.4) stopped with "No DUID" ([#43](https://github.com/Mrslimon/samstream/issues/43)), and the app now goes to the folder that TV uses. The TV app itself does not run on a 2016 TV yet.
+- **Fixed:** A camera whose H.264 level the TV does not offer is now re-encoded instead of sent as it is ([#43](https://github.com/Mrslimon/samstream/issues/43)).
+- **Fixed:** The camera grid on a 2017 TV (Tizen 3.0) showed only its label ([#39](https://github.com/Mrslimon/samstream/issues/39)). Not tried on a TV.
+- **New:** The debug log says when a camera is opened full screen and whether a corner box was asked for ([#31](https://github.com/Mrslimon/samstream/issues/31)).
+- **New:** playing or paused on the 2021 AU7100 series (checked on a GU55AU7199, Tizen 6.0), whose decoder line is `imvq-mfc-dec`. It counts once per frame (about 125 per second on YouTube, 25 on a 25 fps stream) and 0 when paused. This TV has no line that tells paused from no video, so inside an app with nothing playing it reads as paused; the Home screen still reads as on. Thanks @fadizg ([#42](https://github.com/Mrslimon/samstream/pull/42)).
 
 ## 0.5.1b8 (2026-12-13, beta)
 

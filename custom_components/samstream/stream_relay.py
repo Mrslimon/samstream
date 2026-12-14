@@ -417,7 +417,9 @@ class SamstreamStreamView(HomeAssistantView):
                 codecs, key_frames = offered
                 # An app that cannot play AAC (or predates sound) gets video only.
                 audio = _AAC_CODEC in codecs and _sound_wanted(hass, secret)
-                await _serve(socket, source, audio=audio, key_frames=key_frames)
+                await _serve(
+                    socket, source, audio=audio, key_frames=key_frames, offered=codecs
+                )
         finally:
             await socket.close()
             _drop_heartbeat(socket)
@@ -981,10 +983,13 @@ def _grid_shape(fit: str, size: tuple[int, int]) -> str:
     )
 
 
-def grid_args(source: str, *, audio: bool = False) -> list[str]:
+def grid_args(
+    source: str, *, audio: bool = False, key_frames: bool = False
+) -> list[str]:
     """Tile the cameras of a grid source into one H.264 picture.
 
     With `audio`, the chosen camera's sound comes along as AAC (no other does).
+    `key_frames`: every fragment starts on a key frame, as Tizen 3.0 needs.
 
     Each picture is fitted in its 960x540 cell, at 10 frames a second to keep the
     load down. Two cameras sit side by side, then 2x2, 3x2, 3x3 and 4x3 (cells
@@ -1087,12 +1092,12 @@ def grid_args(source: str, *, audio: bool = False) -> list[str]:
         "zerolatency",
         "-g",
         str(fps * 2),
+        *(["-force_key_frames", _KEY_FRAME_EVERY] if key_frames else []),
         "-f",
         "mp4",
         "-movflags",
-        "empty_moov+default_base_moof+frag_keyframe",
-        "-frag_duration",
-        "100000",
+        _KEY_FRAGMENTS,
+        *([] if key_frames else ["-frag_duration", "100000"]),
         "pipe:1",
     ]
 
@@ -1145,7 +1150,7 @@ def _grid_with_errors(
 
 
 async def _open_grid(
-    source: str, *, audio: bool
+    source: str, *, audio: bool, key_frames: bool = False
 ) -> tuple[asyncio.subprocess.Process, bytes, str]:
     """Open a grid; if it will not start, show "camera error" for cameras that fail.
 
@@ -1163,7 +1168,7 @@ async def _open_grid(
             tiles, [not bad for bad in known_bad], portrait=portrait, sound=sound
         )
     try:
-        return await _open_stream(source, audio=audio)
+        return await _open_stream(source, audio=audio, key_frames=key_frames)
     except ValueError, EOFError, ConnectionError:
         portrait, sound, tiles = _grid_spec(source)
         results = await asyncio.gather(
@@ -1190,6 +1195,7 @@ async def _open_grid(
         return await _open_stream(
             _grid_with_errors(tiles, results, portrait=portrait, sound=sound),
             audio=audio,
+            key_frames=key_frames,
         )
 
 
@@ -1278,12 +1284,14 @@ _NO_SOUND: dict[str, float] = {}
 
 
 async def _open_stream(
-    source: str, *, audio: bool, key_frames: bool = False
+    source: str, *, audio: bool, key_frames: bool = False, transcode: bool = False
 ) -> tuple[asyncio.subprocess.Process, bytes, str]:
     """Start ffmpeg and read up to the init segment; the process dies on failure."""
-    transcoding = key_frames or source in _NEEDS_TRANSCODE
+    transcoding = transcode or key_frames or source in _NEEDS_TRANSCODE
     if source.startswith(GRID_PREFIX):
-        process = await _start_ffmpeg(grid_args(source, audio=audio))
+        process = await _start_ffmpeg(
+            grid_args(source, audio=audio, key_frames=key_frames)
+        )
     elif transcoding:
         process = await _start_ffmpeg(
             transcode_args(source, audio=audio, key_frames=key_frames)
@@ -1318,9 +1326,16 @@ async def _open_stream(
     return process, init, codec
 
 
-def _copy_is_safe(codec: str, init: bytes) -> bool:
-    """Tell whether the TV can decode the camera's own video as it is."""
+def _copy_is_safe(codec: str, init: bytes, offered: str = "") -> bool:
+    """Tell whether the TV can decode the camera's own video as it is.
+
+    `offered` is the codec list the TV app sent: a 2016 TV leaves out levels
+    that newer ones play.
+    """
     if codec != _HEVC_CODEC and codec not in _TV_SAFE_AVC_CODECS:
+        return False
+    video = {name for name in offered.split(",") if name.startswith(("avc1", "hvc1"))}
+    if video and codec not in video:
         return False
     size = video_size(init)
     return size is None or (
@@ -1329,7 +1344,7 @@ def _copy_is_safe(codec: str, init: bytes) -> bool:
 
 
 async def _open_playable(
-    source: str, *, audio: bool, key_frames: bool = False
+    source: str, *, audio: bool, key_frames: bool = False, offered: str = ""
 ) -> tuple[asyncio.subprocess.Process, bytes, str]:
     """Open a stream the TV can decode, transcoding the video if it must be.
 
@@ -1341,11 +1356,11 @@ async def _open_playable(
         key_frames or source in _NEEDS_TRANSCODE or source.startswith(GRID_PREFIX)
     )
     if source.startswith(GRID_PREFIX):
-        return await _open_grid(source, audio=audio)
+        return await _open_grid(source, audio=audio, key_frames=key_frames)
     process, init, codec = await _open_stream(
         source, audio=audio, key_frames=key_frames
     )
-    if not transcoding and not _copy_is_safe(codec, init):
+    if not transcoding and not _copy_is_safe(codec, init, offered):
         _LOGGER.debug(
             "TV stream from %s: %s %s not TV-safe, transcoding instead of copying",
             _redact(source),
@@ -1353,8 +1368,10 @@ async def _open_playable(
             "x".join(map(str, video_size(init) or ("?", "?"))),
         )
         await _kill(process)
-        _NEEDS_TRANSCODE.add(source)
-        process, init, codec = await _open_stream(source, audio=audio)
+        # Remember it for every TV only if no TV could take the camera's own video.
+        if not _copy_is_safe(codec, init):
+            _NEEDS_TRANSCODE.add(source)
+        process, init, codec = await _open_stream(source, audio=audio, transcode=True)
     return process, init, codec
 
 
@@ -1381,7 +1398,7 @@ async def _read_until_both(reader: asyncio.StreamReader) -> bytes:
 
 
 async def _open_with_sound(
-    source: str, *, key_frames: bool = False
+    source: str, *, key_frames: bool = False, offered: str = ""
 ) -> tuple[asyncio.subprocess.Process, bytes, str]:
     """Open with sound, and see both tracks arrive before the TV is told so.
 
@@ -1391,7 +1408,7 @@ async def _open_with_sound(
     limit = _AUDIO_START_TIMEOUT * (3 if source.startswith(GRID_PREFIX) else 1)
     async with asyncio.timeout(limit):
         process, init, codec = await _open_playable(
-            source, audio=True, key_frames=key_frames
+            source, audio=True, key_frames=key_frames, offered=offered
         )
         if b"mp4a" not in init or process.stdout is None:
             return process, init, codec  # This camera has no sound track.
@@ -1411,6 +1428,7 @@ async def _serve(
     *,
     audio: bool = False,
     key_frames: bool = False,
+    offered: str = "",
 ) -> None:
     try:
         opened, failed = None, False
@@ -1425,7 +1443,9 @@ async def _serve(
             and now >= _NO_SOUND.get(source, 0.0)
         ):
             try:
-                opened = await _open_with_sound(source, key_frames=key_frames)
+                opened = await _open_with_sound(
+                    source, key_frames=key_frames, offered=offered
+                )
             except (ValueError, EOFError, ConnectionError, TimeoutError) as err:
                 failed = True
                 _LOGGER.debug(
@@ -1434,7 +1454,7 @@ async def _serve(
                     type(err).__name__,
                 )
         process, init, codec = opened or await _open_playable(
-            source, audio=False, key_frames=key_frames
+            source, audio=False, key_frames=key_frames, offered=offered
         )
         if failed:  # The picture alone works: the sound was the problem.
             _NO_SOUND[source] = now + _NO_SOUND_SECONDS

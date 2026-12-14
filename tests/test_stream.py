@@ -928,6 +928,14 @@ def test_copy_only_when_the_tv_can_decode_the_size(
     assert _copy_is_safe(codec, init) is safe
 
 
+def test_copy_only_a_codec_the_tv_offered() -> None:
+    """A 2016 TV does not offer level 5.1 (issue #43)."""
+    offered = "avc1.640029,avc1.64002A,mp4a.40.2"
+    assert _copy_is_safe("avc1.640029", b"moov", offered)
+    assert not _copy_is_safe("avc1.640033", b"moov", offered)
+    assert _copy_is_safe("avc1.640033", b"moov", "")
+
+
 def test_ffmpeg_notes_split_input_from_trouble() -> None:
     process = SimpleNamespace(
         samstream_head=(
@@ -1212,3 +1220,13 @@ def test_grid_sound_camera_follows_the_wall_clock() -> None:
     assert args.count("-use_wallclock_as_timestamps") == 1
     assert args.index("-use_wallclock_as_timestamps") > args.index("rtsp://a/s")
     assert "-use_wallclock_as_timestamps" not in grid_args(grid_source(tiles))
+
+
+def test_grid_cuts_only_at_key_frames_for_an_old_tv() -> None:
+    """Tizen 3.0 shows only the grid's label otherwise (issue #39)."""
+    tiles = [("rtsp://a/s", [], "contain"), ("rtsp://b/s", [], "contain")]
+    source = grid_source(tiles)
+    args = grid_args(source, key_frames=True)
+    assert "-force_key_frames" in args
+    assert "-frag_duration" not in args
+    assert "-frag_duration" in grid_args(source)

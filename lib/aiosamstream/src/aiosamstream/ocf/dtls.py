@@ -129,6 +129,17 @@ def _seq_bytes(epoch: int, seq: int) -> bytes:
     return struct.pack(">H", epoch) + struct.pack(">Q", seq)[2:]
 
 
+def resolve_ipv4(host: str) -> str:
+    """Return the IPv4 address of `host`, or `host` itself if it has none.
+
+    Replies are matched by their source address, which is never a host name.
+    """
+    try:
+        return str(socket.getaddrinfo(host, None, socket.AF_INET)[0][4][0])
+    except OSError:
+        return host  # Sending to it fails too, with the clearer error.
+
+
 class DtlsPskClient:
     """A DTLS 1.2 ECDHE-PSK session to one secure OCF endpoint.
 
@@ -151,7 +162,7 @@ class DtlsPskClient:
         timeout: float = 6.0,
     ) -> None:
         """Prepare a session; `connect` + `handshake` open it."""
-        self._ip = ip
+        self._ip = resolve_ipv4(ip)
         self._port = port
         self._identity = identity
         self._psk = psk
