@@ -1258,7 +1258,9 @@ async def test_optical_soundbar_has_no_volume_level(
     await hass.async_block_till_done()
     state = hass.states.get(player)
     assert state.attributes["sound_output"] == current
-    assert state.attributes["sound_output_type"] == outputs[current == "optical"]["type"]
+    assert (
+        state.attributes["sound_output_type"] == outputs[current == "optical"]["type"]
+    )
     features = MediaPlayerEntityFeature(state.attributes["supported_features"])
     assert bool(features & MediaPlayerEntityFeature.VOLUME_SET) is not optical
     assert features & MediaPlayerEntityFeature.VOLUME_STEP

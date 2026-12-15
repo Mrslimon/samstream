@@ -325,6 +325,15 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
 
         return ", ".join(await asyncio.gather(*(probe(p) for p in PROBE_PORTS)))
 
+    async def _async_standby(
+        self, previous: SamstreamState | None, info: DeviceInfo
+    ) -> SamstreamState:
+        """Return the state of a TV that answers on the network but is in standby."""
+        self._async_note_sleep(off=True, info=info)
+        if previous is not None and previous.is_on:
+            await self.tv.close()
+        return SamstreamState(is_on=False, info=info)
+
     async def _async_read_tv(self) -> SamstreamState:
         previous = self.data
         started = time.monotonic()
@@ -344,11 +353,9 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
 
         is_on = info.power_on is not False
         self.note_contact("poll: on" if is_on else "poll: standby", None, started)
-        self._async_note_sleep(off=not is_on, info=info)
         if not is_on:
-            if previous is not None and previous.is_on:
-                await self.tv.close()
-            return SamstreamState(is_on=False, info=info)
+            return await self._async_standby(previous, info)
+        self._async_note_sleep(off=False, info=info)
 
         volume: int | None = None
         muted: bool | None = None
@@ -361,10 +368,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 # A TV that reports no power state (older than 2018) stays on the
                 # network in standby; its UPnP volume service answers only while
                 # the screen is on, so no answer means off (#32).
-                self._async_note_sleep(off=True, info=info)
-                if previous is not None and previous.is_on:
-                    await self.tv.close()
-                return SamstreamState(is_on=False, info=info)
+                return await self._async_standby(previous, info)
 
         await self._async_scan_apps()
         app_id = app_name = None
