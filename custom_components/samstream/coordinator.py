@@ -357,6 +357,14 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             muted = await self.tv.rendering.get_mute()
         except SamstreamError as err:
             _LOGGER.debug("No UPnP volume from %s: %s", self.config_entry.title, err)
+            if info.power_on is None:
+                # A TV that reports no power state (older than 2018) stays on the
+                # network in standby; its UPnP volume service answers only while
+                # the screen is on, so no answer means off (#32).
+                self._async_note_sleep(off=True, info=info)
+                if previous is not None and previous.is_on:
+                    await self.tv.close()
+                return SamstreamState(is_on=False, info=info)
 
         await self._async_scan_apps()
         app_id = app_name = None

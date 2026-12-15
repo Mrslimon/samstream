@@ -211,6 +211,8 @@ OWN_KEY_SECONDS = 3
 
 # The app the TV names (local control) while its Home screen is up.
 
+# Sound output types (local control) where the TV volume does not apply (#5, #44).
+EXTERNAL_OUTPUT_TYPES = frozenset({"OPTICAL", "HDMI", "ARC", "EARC"})
 FEATURES = (
     MediaPlayerEntityFeature.TURN_ON
     | MediaPlayerEntityFeature.TURN_OFF
@@ -405,20 +407,21 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
 
     @property
     def supported_features(self) -> MediaPlayerEntityFeature:
-        """No exact volume while the sound goes to an optical soundbar."""
+        """No exact volume while the sound goes to a soundbar or receiver."""
         if self._optical_output:
             return FEATURES & ~MediaPlayerEntityFeature.VOLUME_SET
         return FEATURES
 
     @property
     def _optical_output(self) -> bool:
-        """The sound leaves on the optical cable (known with local control).
+        """The sound leaves on an optical cable or an HDMI ARC/eARC receiver.
 
-        The cable carries sound one way: the TV does not learn the soundbar's
-        volume (it reports 0), so only volume up and down are offered.
+        The TV does not learn the external device's volume (optical reports 0,
+        eARC keeps the TV speaker's value, #44), so only volume up, down and
+        mute keys are offered; the keys reach the receiver through HDMI-CEC.
         """
         ocf = self.coordinator.data.ocf
-        return ocf is not None and ocf.sound_output_type == "OPTICAL"
+        return ocf is not None and ocf.sound_output_type in EXTERNAL_OUTPUT_TYPES
 
     @property
     def volume_level(self) -> float | None:

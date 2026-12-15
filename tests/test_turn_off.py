@@ -4,7 +4,7 @@ from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from aiosamstream import SamstreamTimeoutError
+from aiosamstream import SamstreamError, SamstreamTimeoutError
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -65,3 +65,14 @@ async def test_a_tv_already_in_standby_is_not_woken(
     await _turn_off(hass, setup_entry)
     mock_tv.power_off.assert_not_awaited()
     assert hass.states.async_all("media_player")[0].state == "off"
+
+
+async def test_no_power_state_and_no_upnp_means_off(
+    hass: HomeAssistant, mock_tv: MagicMock, mock_entry: MockConfigEntry
+) -> None:
+    """An older TV reports no power state: no UPnP answer means standby (#32)."""
+    mock_tv.device_info = AsyncMock(return_value=replace(TV_INFO, power_on=None))
+    mock_tv.rendering.get_volume = AsyncMock(side_effect=SamstreamError("none"))
+    await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    assert mock_entry.runtime_data.coordinator.data.is_on is False

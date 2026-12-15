@@ -2,6 +2,13 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b12 (2026-12-15, beta)
+
+### 🔊 Volume with a receiver, and older TVs that look on while off
+
+- **Changed:** When the TV's sound goes to an AV receiver over HDMI eARC, the volume slider is hidden, like for an optical soundbar. Volume up, down and mute still work and reach the receiver ([#44](https://github.com/Mrslimon/samstream/issues/44)).
+- **Changed:** A TV older than 2018 that reports no power state is now shown as off when its volume service stops answering, instead of staying "on" because it is still on the network ([#32](https://github.com/Mrslimon/samstream/issues/32)). Not tested on such a TV yet.
+
 ## 0.5.1b11 (2026-12-15, beta)
 
 ### 🌙 A Frame that stays dead overnight, and a 2022 Frame that drops local control

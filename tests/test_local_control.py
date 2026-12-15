@@ -1227,18 +1227,24 @@ async def test_helper_download(
 
 
 @pytest.mark.parametrize(
-    ("current", "optical"), [("optical", True), ("internal", False)]
+    ("current", "ext_type", "optical"),
+    [
+        ("optical", "OPTICAL", True),
+        ("optical", "HDMI", True),  # an eARC receiver (#44)
+        ("internal", "OPTICAL", False),
+    ],
 )
 async def test_optical_soundbar_has_no_volume_level(
     hass: HomeAssistant,
     ocf_entry: MockConfigEntry,
     current: str,
+    ext_type: str,
     optical: bool,  # noqa: FBT001
 ) -> None:
-    """Over the optical cable the TV reports volume 0: offer up and down only."""
+    """Over optical or eARC the TV volume does not apply: up and down only."""
     outputs = [
         {"id": "internal", "name": "TV-Lautsprecher", "type": "DEFAULT"},
-        {"id": "optical", "name": "Soundbar (Optisch)", "type": "OPTICAL"},
+        {"id": "optical", "name": "Soundbar (Optisch)", "type": ext_type},
     ]
     player = _entity(hass, "media_player", "media_player")
     _report(
@@ -1252,7 +1258,7 @@ async def test_optical_soundbar_has_no_volume_level(
     await hass.async_block_till_done()
     state = hass.states.get(player)
     assert state.attributes["sound_output"] == current
-    assert state.attributes["sound_output_type"] == outputs[optical]["type"]
+    assert state.attributes["sound_output_type"] == outputs[current == "optical"]["type"]
     features = MediaPlayerEntityFeature(state.attributes["supported_features"])
     assert bool(features & MediaPlayerEntityFeature.VOLUME_SET) is not optical
     assert features & MediaPlayerEntityFeature.VOLUME_STEP
