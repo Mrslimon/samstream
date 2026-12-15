@@ -51,6 +51,12 @@ CONF_OCF_HOST: Final = "ocf_host"
 CONF_OCF_OWNER_PSK: Final = "ocf_owner_psk"
 CONF_OCF_DEVICE_UUID: Final = "ocf_device_uuid"
 CONF_OCF_PROFILE: Final = "ocf_profile"
+# A TV that repeats its keep-alive ping refuses the usual answer (#37): kept in the
+# entry so a restart does not cost it a failed connection.
+CONF_OCF_PING_CHANGED: Final = "ocf_ping_changed"
+# Option: leave local control alone while the TV sleeps (#12). Unset means on for
+# the 2020 and 2021 Frame only; there is no screen for it yet.
+CONF_OCF_SLEEP: Final = "ocf_sleep"
 CONF_OCF_SECURE_PORT: Final = "ocf_secure_port"
 # Set when local control was just connected: show "set up" on the TV once.
 CONF_OCF_WELCOME: Final = "ocf_welcome"
@@ -58,6 +64,10 @@ DEFAULT_OCF_PORT: Final = 5684
 ISSUE_OCF_PORT: Final = "ocf_port"
 # Per-entry: raised when release_tv could not confirm the TV let go of ownership.
 ISSUE_OCF_RELEASE: Final = "ocf_release"
+# Per TV and per other integration: it connects to the same SmartThings link (#12).
+ISSUE_OCF_CONFLICT: Final = "ocf_conflict"
+# Per TV: a 2020 or 2021 Frame with local control on (#12).
+ISSUE_OCF_FRAME: Final = "ocf_frame"
 # How long onboarding waits for the TV to dial the cloud after it is pointed at us.
 OCF_ONBOARD_TIMEOUT: Final = 90
 # OCF state counts as live this long after the TV last answered. A connected TV is

@@ -2,6 +2,16 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b11 (2026-12-15, beta)
+
+### 🌙 A Frame that stays dead overnight, and a 2022 Frame that drops local control
+
+- **Changed:** On a 2020 or 2021 Frame, Local control now goes quiet while the TV is in standby or not answering: Samstream stops serving the TV's local-control link and opens it again when the TV is back on ([#12](https://github.com/Mrslimon/samstream/issues/12)). Every TV that signs in no longer gets a burst of reads while it reports it is off, and a sign-out from the TV is now handled. This is an experiment for a Frame that needs a power cycle in the morning; it is not confirmed to cure it.
+- **Changed:** A 2022 Frame (Tizen 6.5) that drops local control right after its keep-alive gets both of its keep-alive messages answered the way Samsung's own code expects ([#37](https://github.com/Mrslimon/samstream/issues/37)). Other TVs keep today's answer. This may not stop the drops.
+- **New:** The diagnostics file now says how every local-control connection ended (the TV closed it, sent Release or Abort with its text, a TLS error, or we closed it), and decodes the TV's own cloud log into times. The journal times were blacked out before; that is fixed.
+- **New:** Home Assistant shows a repair when LocalThings or SmartThings also control the same TV while Local control is on, and a notice on a 2020/2021 Frame with Local control on. The other Samsung integrations are only listed in diagnostics.
+- **New (temporary, for [#32](https://github.com/Mrslimon/samstream/issues/32)):** the action `samstream.power_probe` runs a guided one-off test of how a TV behaves when it is turned on and off, and saves one file to send us. It only reads from the TV.
+
 ## 0.5.1b10 (2026-12-14, beta)
 
 ### 📺 2016 TVs (Tizen 2.4): a TV app of their own

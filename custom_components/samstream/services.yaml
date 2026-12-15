@@ -565,3 +565,9 @@ local_control_request:
       example: '{"x.com.samsung.tv.currentMode": "HDMI1"}'
       selector:
         object:
+
+power_probe:
+  target:
+    entity:
+      integration: samstream
+      domain: media_player

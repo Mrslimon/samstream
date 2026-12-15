@@ -1098,6 +1098,10 @@
           "description": "How long each of the six tests runs."
         }
       }
+    },
+    "power_probe": {
+      "name": "Power on/off test (temporary, issue #32)",
+      "description": "A one-off test for a TV that reports the wrong power state. It asks you to turn the TV on and then off with its remote while Samstream records how the TV behaves, and saves one file to send to the developer (also inside Download diagnostics). Start it with the TV switched off. It takes about 10 minutes and only reads from the TV: it sends no keys and no Wake-on-LAN. Running it again stops the earlier run."
     }
   },
   "issues": {
@@ -1148,6 +1152,14 @@
     "ocf_release": {
       "title": "Could not confirm {name} let go of local control",
       "description": "Home Assistant turned local control off, but {name} did not answer, so it could not confirm the TV released ownership. If it is awake and on the network, try **Configure → Local control → Remove** again. Otherwise the TV may still show as owned by this Home Assistant; remove it in the SmartThings app, or reset its network settings, before pairing it again."
+    },
+    "ocf_conflict": {
+      "title": "Another app also controls {name}",
+      "description": "{other} and Samstream's Local control both connect to this TV's SmartThings link, and a TV accepts only one. Things may stop updating or the TV may act up.\n\nFix: Settings > Devices & services > {other} > disable the entry for {name}, or turn off Local control in Samstream > Configure."
+    },
+    "ocf_frame": {
+      "title": "{name} may not turn back on after a night in standby",
+      "description": "On one 2020 Frame the TV stopped responding to its remote until it was unplugged, but only while Local control was on. If this happens, turn off Local control in Samstream > Configure. Everything else keeps working."
     },
     "ip_control_pair": {
       "title": "{name} no longer accepts IP Control",

@@ -123,6 +123,9 @@
     },
     "local_control_request": {
       "service": "mdi:api"
+    },
+    "power_probe": {
+      "service": "mdi:power-cycle"
     }
   }
 }

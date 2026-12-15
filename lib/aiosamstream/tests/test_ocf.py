@@ -20,6 +20,7 @@ from aiosamstream.ocf import (
     server_ssl_context,
 )
 from aiosamstream.ocf.coap_tcp import (
+    ABORT,
     CHANGED,
     CONTENT,
     CSM,
@@ -28,6 +29,7 @@ from aiosamstream.ocf.coap_tcp import (
     PING,
     PONG,
     POST,
+    RELEASE,
     UNAUTHORIZED,
     VALID,
     CoapError,
@@ -41,6 +43,7 @@ from aiosamstream.ocf.state import AUDIO, CONTENT_INFO, INPUT_SOURCE, apply
 pytestmark = pytest.mark.enable_socket
 
 TV = "x.com.samsung.tv."
+PROVISIONING = "/sec/provisioninginfo"
 DEVICE_ID = "a63c3d4d-5237-a426-7130-9d7e14d09624"
 TOKEN = "per-tv-secret"
 IDENTITY = generate_identity()
@@ -300,12 +303,16 @@ async def test_tv_signs_in_and_reports_state(
 
     # The journal tells a bug report what the connection did.
     events = [entry["event"] for entry in device.journal]
+    # "time", not "at": diagnostics redact "at" (the cloud token's key).
+    assert all("time" in entry and "at" not in entry for entry in device.journal)
     assert events[0] == "connected"
     assert "tv power" in events
     assert events[-1] == "disconnected"
     ended = device.journal[-1]["detail"]
     assert "we sent" in ended
     assert "the TV asked:" in ended
+    assert "never answered" in ended
+    assert "ended: the TV closed the connection (plain EOF)" in ended
 
 
 async def test_unknown_token_is_refused(
@@ -454,10 +461,13 @@ async def test_tv_that_refuses_the_keep_alive_answer(
     reply = await tv.call("/oic/ping", {"inarray": [1, 8, 59]})
     assert reply.code == VALID
     reply = await tv.call("/oic/ping", {"in": 8})
-    assert reply.code == VALID
-    # The same ping again: the TV did not take 2.03.
+    assert (reply.code, reply.payload) == (VALID, b"")
+    assert not device.ping_changed
+    # The same ping again: the TV did not take 2.03; from here both of its pings
+    # get 2.04 with the TV's own value sent back (#37).
     reply = await tv.call("/oic/ping", {"in": 8})
-    assert (reply.code, reply.payload) == (CHANGED, b"")
+    assert (reply.code, cbor.loads(reply.payload)) == (CHANGED, {"in": 8})
+    assert device.ping_changed
     assert device.journal[-1]["event"] == "keep-alive"
 
     # Its next connection is answered that way from the start.
@@ -465,8 +475,14 @@ async def test_tv_that_refuses_the_keep_alive_answer(
     await again.connect()
     await again.sign_in()
     reply = await again.call("/oic/ping", {"inarray": [1, 8, 59]})
-    assert (reply.code, reply.payload) == (CHANGED, b"")
+    assert (reply.code, cbor.loads(reply.payload)) == (CHANGED, {"inarray": [1, 8, 59]})
+    reply = await again.call("/oic/ping", {"in": 8})
+    assert (reply.code, cbor.loads(reply.payload)) == (CHANGED, {"in": 8})
     assert await read_profile(again) == profile
+    # What is not a valid interval list is answered 2.04 with no body, as in b7.
+    for body in ({"inarray": [1, 99]}, {"inarray": []}, {"inarray": ["8"]}, {"x": 1}):
+        reply = await again.call("/oic/ping", body)
+        assert (reply.code, reply.payload) == (CHANGED, b"")
 
 
 async def test_every_connection_subscribes_after_a_quick_redial(
@@ -685,6 +701,8 @@ async def test_read_all_known_resources_then_the_index() -> None:
         }
     )
     result = await device.read_all()
+    # The provisioning log first: the Easy Setup reads would push its entries out.
+    assert KNOWN_HREFS[0] == PROVISIONING
     assert asked[: len(KNOWN_HREFS)] == list(KNOWN_HREFS)
     assert asked[len(KNOWN_HREFS) :] == ["/oic/res", "/extra"]  # never /oic/sec/
     assert result["index"] == "ok"
@@ -696,7 +714,7 @@ async def test_read_all_known_resources_then_the_index() -> None:
 async def test_read_all_waits_for_the_tv_to_dial_back() -> None:
     device, asked = _reading_device(
         {"/capability/motion/vs/0": {"motion": "active"}, "/oic/d": {"n": "TV"}},
-        drops_at="/oic/d",
+        drops_at=PROVISIONING,
     )
     session = device._session  # noqa: SLF001
 
@@ -707,17 +725,17 @@ async def test_read_all_waits_for_the_tv_to_dial_back() -> None:
     device.wait_connected = back_after_a_moment  # type: ignore[method-assign]
     result = await device.read_all()
     # Cut short once, read again after the TV came back, then the rest.
-    assert asked[:2] == ["/oic/d", "/oic/d"]
-    assert result["dropped_after"] == ["/oic/d", "/oic/d"]
+    assert asked[:2] == [PROVISIONING, PROVISIONING]
+    assert result["dropped_after"] == [PROVISIONING, PROVISIONING]
     assert result["resources"]["/capability/motion/vs/0"] == {"motion": "active"}
 
 
 async def test_read_all_stops_when_the_tv_stays_away() -> None:
-    device, asked = _reading_device({}, drops_at="/oic/d")
+    device, asked = _reading_device({}, drops_at=PROVISIONING)
     result = await device.read_all(reconnect_wait=0.01)
-    assert asked == ["/oic/d"]
+    assert asked == [PROVISIONING]
     assert result["index"] == "not read: the TV went away"
-    assert result["resources"]["/oic/d"] == {"error": "192.168.1.22"}
+    assert result["resources"][PROVISIONING] == {"error": "192.168.1.22"}
 
 
 def test_motion_from_any_motion_key() -> None:
@@ -766,3 +784,198 @@ def test_art_mode_orientation_and_accessibility() -> None:
     assert read.accessibility_on("grayscale") is True
     assert read.accessibility_on("highcontrast") is False
     assert read.accessibility_on("voiceguide_on") is None
+
+
+# --- #12 and #37: quiet, sign-out, sleeping TVs, how a connection ended -------------
+
+
+async def test_a_quiet_tv_is_sent_no_reads_until_resumed(
+    ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server, device, _ = ocf_cloud
+    assert server.port
+    monkeypatch.setattr(cloud, "READ_INTERVAL", 0.2)
+    device.quiet = True
+    tv = FakeTV(server.port)
+    await tv.connect()
+    await tv.sign_in()
+    await _until(lambda: device.connected)
+    await asyncio.sleep(0.6)  # the registration would be due
+    assert tv.observed == []  # not one of the 19 OBSERVE reads
+    # Awake again: the reads are registered on the live connection, once.
+    device.resume()
+    device.resume()
+    await _until(lambda: set(tv.observed) == set(cloud.STATE_RESOURCES))
+    assert len(tv.observed) == len(cloud.STATE_RESOURCES)
+    await tv.close()
+
+
+async def test_a_tv_that_reported_off_is_read_once_it_is_awake(
+    ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server, device, _ = ocf_cloud
+    assert server.port
+    monkeypatch.setattr(cloud, "READ_INTERVAL", 0.2)
+    # Stale from the last connection: nothing would ever correct it.
+    device.state = apply(device.state, "/sec/tv/switch/binary", {"value": False})
+    assert device.state.power is False
+    tv = FakeTV(server.port)
+    await tv.connect()
+    await tv.sign_in()
+    await asyncio.sleep(0.6)
+    assert tv.observed == []
+    device.resume()  # the poll saw it on
+    await _until(lambda: device.state.power is True)
+    assert set(tv.observed) == set(cloud.STATE_RESOURCES)
+    await tv.close()
+
+
+async def test_signing_out_detaches_the_session(
+    ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
+) -> None:
+    server, device, _ = ocf_cloud
+    assert server.port
+    tv = FakeTV(server.port)
+    await tv.connect()
+    await tv.sign_in()
+    await _until(lambda: device.connected)
+    reply = await tv.call(
+        "/oic/account/session",
+        {"di": DEVICE_ID, "accesstoken": TOKEN, "login": False},
+    )
+    assert (reply.code, cbor.loads(reply.payload)) == (CHANGED, {})
+    assert not device.connected
+    assert "signed out" in [entry["event"] for entry in device.journal]
+    await tv.close()
+    await _until(lambda: device.journal[-1]["event"] == "ended after sign-out")
+    # No reads were started for it, and the end is still recorded.
+    assert "ended: the TV closed the connection" in device.journal[-1]["detail"]
+
+
+async def test_a_newer_connection_replaces_the_old_one_and_says_so(
+    ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
+) -> None:
+    server, device, _ = ocf_cloud
+    assert server.port
+    first = FakeTV(server.port)
+    await first.connect()
+    await first.sign_in()
+    second = FakeTV(server.port)
+    await second.connect()
+    await second.sign_in()
+    await asyncio.wait_for(first.closed.wait(), 5)
+    replaced = [e for e in device.journal if e["event"] == "replaced"]
+    assert len(replaced) == 1
+    assert "ended: replaced by a newer connection" in replaced[0]["detail"]
+    await second.close()
+
+
+@pytest.mark.parametrize(
+    ("code", "reason"),
+    [(RELEASE, "7.04 Release: bye now"), (ABORT, "7.05 Abort: bye now")],
+)
+async def test_the_journal_says_how_the_tv_ended_the_connection(
+    ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
+    code: int,
+    reason: str,
+) -> None:
+    server, device, _ = ocf_cloud
+    assert server.port
+    tv = FakeTV(server.port)
+    await tv.connect()
+    await tv.sign_in()
+    # A signalling payload is text, not CBOR; the option is a hold-off.
+    tv.send(Message(code, b"", ((4, b"\x05"),), b"bye now"))
+    await asyncio.wait_for(tv.closed.wait(), 5)
+    await _until(lambda: not device.connected)
+    detail = device.journal[-1]["detail"]
+    assert f"ended: the TV sent {reason}" in detail
+    assert "options: 4=" in detail
+    await tv.close()
+
+
+async def test_pause_keeps_the_tvs_and_resume_listens_again(
+    ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
+) -> None:
+    server, device, _ = ocf_cloud
+    assert server.port
+    port = server.port
+    tv = FakeTV(port)
+    await tv.connect()
+    await tv.sign_in()
+    await _until(lambda: device.connected)
+    await server.pause()
+    assert server.paused
+    assert server.port is None
+    await asyncio.wait_for(tv.closed.wait(), 5)
+    assert server.devices == {"entry": device}  # the TV is still allowed
+    # The session's end line is written a moment after the TV sees the close.
+    await _until(
+        lambda: any(
+            "local control paused" in str(entry.get("detail"))
+            for entry in device.journal
+        )
+    )
+    with pytest.raises(OSError):  # noqa: PT011 - a closed port, whatever the OS says
+        await asyncio.open_connection("127.0.0.1", port)
+    await server.resume()
+    assert not server.paused
+    assert server.port == port
+    again = FakeTV(port)
+    await again.connect()
+    await again.sign_in()
+    await _until(lambda: device.connected)
+    await again.close()
+
+
+async def test_a_sleeping_tvs_sign_in_is_closed_without_a_reply(
+    ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
+) -> None:
+    server, device, _ = ocf_cloud
+    assert server.port
+    device.asleep = device.quiet = True
+    tv = FakeTV(server.port)
+    await tv.connect()
+    # The sign-up is answered (it is not a sign-in); the sign-in gets nothing.
+    reply = await tv.call(
+        "/oic/account", {"di": DEVICE_ID, "accesstoken": TOKEN, "uid": "u"}
+    )
+    assert reply.code == CHANGED
+    tv.send(
+        Message(
+            POST,
+            b"\x08",
+            tuple(path_options("/oic/account/session")),
+            cbor.dumps({"di": DEVICE_ID, "accesstoken": TOKEN, "login": True}),
+        )
+    )
+    await asyncio.wait_for(tv.closed.wait(), 5)
+    assert tv.inbox.empty()  # no 2.04, and never 4.01
+    assert not device.connected
+    assert device.journal[-1]["event"] == "sign-in ignored"
+    # Awake again, it signs in as usual.
+    device.resume()
+    again = FakeTV(server.port)
+    await again.connect()
+    await again.sign_in()
+    await _until(lambda: device.connected)
+    await again.close()
+
+
+async def test_every_journal_line_reaches_the_callers_hook(
+    ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
+) -> None:
+    server, device, _ = ocf_cloud
+    assert server.port
+    seen: list[tuple[str, str | None]] = []
+    device.on_note = lambda event, detail: seen.append((event, detail))
+    tv = FakeTV(server.port)
+    await tv.connect()
+    await tv.sign_in()
+    await _until(lambda: device.connected)
+    await tv.close()
+    await _until(lambda: not device.connected)
+    assert seen[0][0] == "connected"
+    assert seen[-1][0] == "disconnected"

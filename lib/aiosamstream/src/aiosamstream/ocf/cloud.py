@@ -20,11 +20,12 @@ import contextlib
 import hmac
 import logging
 import os
+import ssl
 import time
 from collections import Counter, deque
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from aiosamstream.exceptions import OcfError, OcfNotConnectedError
 
@@ -73,9 +74,6 @@ from .state import (
     apply,
 )
 
-if TYPE_CHECKING:
-    import ssl
-
 _LOGGER = logging.getLogger(__name__)
 
 SIGN_UP = "/oic/account"
@@ -114,6 +112,55 @@ def _decode(payload: bytes) -> Any:
         return None
 
 
+def _signal_text(message: Message) -> str:
+    """Show a signalling message (Release, Abort, ...) as text: reason and options.
+
+    The payload is the sender's reason in plain UTF-8, not CBOR.
+    """
+    text = message.payload.decode("utf-8", errors="replace").strip()
+    options = []
+    for number, value in message.options:
+        shown = value.decode("utf-8", errors="replace")
+        options.append(
+            f"{number}={shown if shown.isprintable() and shown else value.hex()}"
+        )
+    return " ".join(
+        part
+        for part in (text, f"options: {', '.join(options)}" if options else "")
+        if part
+    )
+
+
+def _keep_alive_answer(device: CloudDevice, body: Any) -> tuple[int, Any]:
+    """Answer the TV's POST to `/oic/ping`: (code, body).
+
+    The TV sends two kinds: `{"inarray": [1, 8, 59]}` (its interval list) and
+    `{"in": 8}` (the interval it chose). A TV that has not shown it refuses it
+    gets 2.03 with no body, as before. Once it has (`ping_changed`, a Tizen 6.5 TV
+    that hangs up on 2.03) both get 2.04 with the TV's own value sent back.
+
+    What is verified: 2.03 with no body keeps a QN800C connected, and 2.04 `{}`
+    made it hang up. A Tizen 6.5 TV hangs up 25-50 ms after 2.03 (#37). Whether
+    that TV takes the echo is an experiment: TizenRT's `things_ping.c` counts only
+    2.04 as success for the interval update, and IoTivity 1.2 answers 2.04 with
+    `{"in": interval}`, per the #37 reporter's reading of the sources.
+    """
+    if not device.ping_changed:
+        return VALID, None
+    if isinstance(body, dict):
+        values = body.get("inarray")
+        if (
+            isinstance(values, list)
+            and values
+            and all(type(v) is int and 1 <= v <= 60 for v in values)  # noqa: PLR2004
+        ):
+            return CHANGED, {"inarray": values}
+        interval = body.get("in")
+        if type(interval) is int:
+            return CHANGED, {"in": interval}
+    return CHANGED, None
+
+
 def _field(body: Any, key: str) -> str:
     value = body.get(key) if isinstance(body, dict) else None
     return value if isinstance(value, str) else ""
@@ -124,6 +171,9 @@ _NOT_READ = ("/oic/sec/", "/oic/account", "/oic/rd", "/oic/res")
 # Resources a Samsung TV listed in /oic/res (QN800C), for when the index cannot be
 # read. Without logs, camera frames, provisioning and security resources.
 KNOWN_HREFS: tuple[str, ...] = (
+    # First: its `laststatus` is a ring of the TV's last ten cloud events, and the
+    # Easy Setup reads later in `read_all` each write one that pushes the rest out.
+    "/sec/provisioninginfo",
     "/oic/d",
     "/oic/p",
     "/sec/languagelist",
@@ -248,6 +298,14 @@ class CloudDevice:
         # Set for a TV that refuses 2.03 to its keep-alive (Tizen 6.5, issue #37).
         self.ping_changed = False
         self.profile: Any = None  # the device profile such a TV posted to us
+        # Send this TV nothing of our own while set: no OBSERVE reads at sign-in, no
+        # re-reads, no idle pings (issue #12). It still answers what the TV asks.
+        self.quiet = False
+        # Set (with `quiet`) while the TV sleeps and the caller wants it left alone:
+        # its sign-in is then closed without any reply. See `resume`.
+        self.asleep = False
+        # Called with every journal line (event, detail), for a caller's own log.
+        self.on_note: Callable[[str, str | None], None] | None = None
         # What happened with this TV's connection, oldest first, for a bug report
         # (UTC times, no addresses): connects, how each connection ended and what
         # went over it, and every change of the TV's power state we were told of.
@@ -257,11 +315,14 @@ class CloudDevice:
         """Add one line to the journal."""
         self.journal.append(
             {
-                "at": datetime.now(UTC).isoformat(timespec="seconds"),
+                # Not "at": diagnostics redact that key (it is the cloud token's).
+                "time": datetime.now(UTC).isoformat(timespec="seconds"),
                 "event": event,
                 "detail": detail,
             }
         )
+        if self.on_note is not None:
+            self.on_note(event, detail)
 
     @property
     def connected(self) -> bool:
@@ -271,15 +332,32 @@ class CloudDevice:
     def drop(self) -> None:
         """Close the TV's connection; it dials again and re-syncs."""
         if self._session is not None:
-            self._session.close()
+            self._session.close("dropped on request")
+
+    def resume(self) -> None:
+        """Send to the TV again now it is awake, and read its state if that was skipped.
+
+        A connection made while the TV was quiet or reported off never registered
+        its OBSERVE reads, and the power state they would correct stays stale, so
+        this registers them on the live connection whatever the state says.
+        Harmless to call again: a connection registers once.
+        """
+        self.quiet = False
+        self.asleep = False
+        if self._session is not None:
+            self._session.catch_up()
 
     def token_matches(self, token: str) -> bool:
         """Constant-time check of the token the TV presented."""
         return hmac.compare_digest(token.encode(), self._token.encode())
 
     def _attach(self, session: _Session) -> None:
-        if self._session is not None and self._session is not session:
-            self._session.close()
+        old = self._session
+        if old is not None and old is not session:
+            # The old connection's own end is never journaled (it is no longer
+            # the current one), so say here how it went.
+            old.close("replaced by a newer connection from the TV")
+            self.note("replaced", old.summary())
         self._session = session
         self.host = session.peer
         self.last_seen = time.monotonic()
@@ -287,11 +365,11 @@ class CloudDevice:
         self.note("connected")
         self._notify(self)
 
-    def _detach(self, session: _Session) -> None:
+    def _detach(self, session: _Session, event: str = "disconnected") -> None:
         if self._session is session:
             self._session = None
             self._connected.clear()
-            self.note("disconnected", session.summary())
+            self.note(event, session.summary())
             self._notify(self)
 
     def _update(self, href: str, body: Any) -> None:
@@ -569,6 +647,14 @@ class _Session:
         self._pings = 0
         self._last_ping: tuple[bytes, float] | None = None
         self._asked: Counter[str] = Counter()
+        # Requests of ours (reads, commands) and which of them the TV never answered.
+        self._requests = 0
+        self._outstanding: set[bytes] = set()
+        # Our OBSERVE reads of the state are registered (once per connection).
+        self._registered = False
+        self._signed_out = False
+        # How this connection ended; the first reason given is kept.
+        self._end: str | None = None
 
     def summary(self) -> str:
         """One line on this connection: its length, traffic and what the TV asked."""
@@ -576,11 +662,20 @@ class _Session:
         return (
             f"lasted {time.monotonic() - self._opened:.0f} s; we sent "
             f"{self._sent} messages ({self._bytes_out} bytes, {self._pings} of them "
-            f"pings), the TV sent {self._received} ({self._bytes_in} bytes); "
-            f"the TV asked: {asked or 'nothing'}"
+            f"pings; {self._requests} requests, {len(self._outstanding)} never "
+            f"answered), the TV sent {self._received} ({self._bytes_in} bytes); "
+            f"the TV asked: {asked or 'nothing'}; "
+            f"ended: {self._end or 'not yet'}"
         )
 
-    def close(self) -> None:
+    def _note_end(self, reason: str) -> None:
+        """Say how the connection ended (the first reason wins)."""
+        if self._end is None:
+            self._end = reason
+
+    def close(self, reason: str = "closed by us") -> None:
+        """Close the connection; `reason` is how it will be recorded as ended."""
+        self._note_end(reason)
         self._writer.close()
 
     def _stop_keeper(self) -> None:
@@ -635,19 +730,37 @@ class _Session:
             payload = cbor.dumps(body)
         future: asyncio.Future[Message] = asyncio.get_running_loop().create_future()
         self._pending[token] = future
+        self._sent_request(token)
         try:
             self._send(Message(code, token, tuple(options), payload))
             return await future
         finally:
             self._pending.pop(token, None)
 
+    def _sent_request(self, token: bytes) -> None:
+        self._requests += 1
+        self._outstanding.add(token)
+
     def _observe_state(self) -> None:
         """Register OBSERVE on the state resources; the first reply is the value."""
+        if self._registered:
+            return
+        self._registered = True
         for href in STATE_RESOURCES:
             token = os.urandom(4)
             self._observed[token] = href
+            self._sent_request(token)
             options = [(OBSERVE, b""), *path_options(href)]
             self._send(Message(GET, token, tuple(options)))
+
+    def catch_up(self) -> None:
+        """Register the OBSERVE reads now if this connection has not yet.
+
+        For a TV that is awake again: whatever its stored power says, its
+        first reply corrects it.
+        """
+        if self.device is not None and self.device.observe_state:
+            self._observe_state()
 
     async def _keep_current(self, device: CloudDevice) -> None:
         """Subscribe to the state on this connection, then keep it current.
@@ -659,11 +772,13 @@ class _Session:
         changes, as it does not answer CoAP pings.
         """
         await device._wait_to_read()  # noqa: SLF001
-        self._observe_state()
+        if not self._silent():
+            self._observe_state()
         while not self._writer.is_closing():
             await asyncio.sleep(REFRESH_INTERVAL)
-            if self._tv_is_off():
+            if self._silent():
                 continue
+            self._observe_state()  # no-op unless it was skipped while silent
             for href in STATE_RESOURCES:
                 if href == CONTENT_INFO or href in self._unpushed:
                     self._read_again(href)
@@ -675,11 +790,16 @@ class _Session:
         """
         return self.device is not None and self.device.state.power is False
 
+    def _silent(self) -> bool:
+        """Whether nothing of our own is sent now: quiet, or the TV said it is off."""
+        return (self.device is not None and self.device.quiet) or self._tv_is_off()
+
     def _read_again(self, href: str) -> None:
         token = self._reads.get(href)
         if token is None:
             token = self._reads[href] = os.urandom(4)
             self._observed[token] = href
+        self._sent_request(token)
         self._send(Message(GET, token, tuple(path_options(href))))
 
     def _authorise(self, request: Message, body: Any, token_key: str) -> bool:
@@ -687,7 +807,7 @@ class _Session:
         if device is None:
             _LOGGER.warning("OCF cloud: refused a device from %s", self.peer)
             self._reply(request, UNAUTHORIZED)
-            self._writer.close()
+            self.close("refused: wrong device id or token (4.01 sent)")
             return False
         self.device = device
         return True
@@ -741,10 +861,7 @@ class _Session:
             # The TV's own sync GETs must be answered 2.05 (2.04 makes it drop us).
             self._reply(request, CONTENT, {}, observe=request.has(OBSERVE))
         elif path == KEEP_ALIVE:
-            # 2.03 with no body, as IoTivity answers; 2.04 {} made the TV hang up
-            # right after it set its keep-alive interval. A Tizen 6.5 TV wants
-            # 2.04 with no body instead.
-            self._reply(request, CHANGED if device.ping_changed else VALID)
+            self._reply(request, *_keep_alive_answer(device, body))
         elif path == PUBLISH:
             self._reply(request, CHANGED, body if isinstance(body, dict) else {})
         else:
@@ -772,11 +889,7 @@ class _Session:
                 self._reply(request, CHANGED, self._cloud.sign_up_reply(body))
         elif path == SIGN_IN:
             if self._authorise(request, body, "accesstoken") and self.device:
-                self._reply(request, CHANGED, {"expiresin": _TOKEN_EXPIRY})
-                self.device._attach(self)  # noqa: SLF001
-                if self.device.observe_state:
-                    self._stop_keeper()
-                    self._keeper = asyncio.create_task(self._keep_current(self.device))
+                self._on_sign_in(request, body, self.device)
         elif self._authorise(request, body, "refreshtoken"):  # token refresh
             token = _field(body, "refreshtoken")
             self._reply(
@@ -790,7 +903,30 @@ class _Session:
                 },
             )
 
+    def _on_sign_in(self, request: Message, body: Any, device: CloudDevice) -> None:
+        """`login` False is the TV signing out: answer, and no longer hold it."""
+        if isinstance(body, dict) and body.get("login") is False:
+            # Not a new sign-in (#12): it must not become the current connection,
+            # start our reads, or count as a connection that ended.
+            self._reply(request, CHANGED, {})
+            self._signed_out = True
+            self._stop_keeper()
+            device._detach(self, "signed out")  # noqa: SLF001
+            return
+        if device.asleep:
+            # A sleeping TV is left alone: no answer at all, and never 4.01, which
+            # makes a TV forget its cloud.
+            device.note("sign-in ignored", "the TV is asleep; closed without a reply")
+            self.close("sign-in ignored while the TV is asleep (no reply sent)")
+            return
+        self._reply(request, CHANGED, {"expiresin": _TOKEN_EXPIRY})
+        device._attach(self)  # noqa: SLF001
+        if device.observe_state:
+            self._stop_keeper()
+            self._keeper = asyncio.create_task(self._keep_current(device))
+
     def _on_response(self, message: Message) -> None:
+        self._outstanding.discard(message.token)
         future = self._pending.get(message.token)
         if future is not None:
             if not future.done():
@@ -803,6 +939,7 @@ class _Session:
             self.device._update(href, _decode(message.payload))  # noqa: SLF001
 
     def _dispatch(self, message: Message) -> None:
+        signalling = message.code in (CSM, PING, PONG, RELEASE, ABORT)
         if not is_request(message.code):
             _LOGGER.debug(
                 "OCF cloud: <- %s %s %s options=%s %s",
@@ -810,14 +947,21 @@ class _Session:
                 code_text(message.code),
                 message.token.hex(),
                 [(n, v[:40]) for n, v in message.options],
-                _decode(message.payload) if message.payload else "",
+                _signal_text(message)
+                if signalling
+                else (_decode(message.payload) if message.payload else ""),
             )
         if message.code == PING:
             self._send(Message(PONG, message.token))
         elif message.code in (CSM, PONG):
             pass
         elif message.code in (RELEASE, ABORT):
-            self._writer.close()
+            # A signalling payload is text (the reason), never CBOR.
+            kind = "Release" if message.code == RELEASE else "Abort"
+            self.close(
+                f"the TV sent {code_text(message.code)} {kind}: "
+                f"{_signal_text(message) or 'no reason given'}"
+            )
         elif is_request(message.code):
             self._on_request(message)
         elif message.code >= 0x40:  # noqa: PLR2004
@@ -827,17 +971,19 @@ class _Session:
         deadline = time.monotonic() + AUTH_DEADLINE
         while not self._writer.is_closing():
             if self.device is None and time.monotonic() > deadline:
+                self._note_end(f"no sign-in within {AUTH_DEADLINE:.0f} s")
                 return
             try:
                 async with asyncio.timeout(IDLE_PING):
                     chunk = await self._reader.read(8192)
             except TimeoutError:
-                if self._tv_is_off():
+                if self._silent():
                     continue
                 self._pings += 1
                 self._send(Message(PING, os.urandom(2)))
                 continue
             if not chunk:
+                self._note_end("the TV closed the connection (plain EOF)")
                 return
             self._bytes_in += len(chunk)
             for message in self._frames.feed(chunk):
@@ -851,10 +997,16 @@ class _Session:
         try:
             await self._receive()
         except CoapError as err:
+            self._note_end(f"CoAP error: {err}")
             _LOGGER.debug("OCF cloud: dropping %s: %s", self.peer, err)
+        except ssl.SSLError as err:
+            self._note_end(f"TLS error: {err.reason or err}")
+            _LOGGER.debug("OCF cloud: %s went away: %s", self.peer, err)
         except (ConnectionError, OSError) as err:
+            self._note_end(f"{type(err).__name__}: {err}")
             _LOGGER.debug("OCF cloud: %s went away: %s", self.peer, err)
         finally:
+            self._note_end("closed by us")
             self._stop_keeper()
             _LOGGER.debug(
                 "OCF cloud: %s connection ended after %.1f s",
@@ -866,6 +1018,8 @@ class _Session:
                     future.set_exception(OcfNotConnectedError(self.peer))
             if self.device is not None:
                 self.device._detach(self)  # noqa: SLF001
+                if self._signed_out:
+                    self.device.note("ended after sign-out", self.summary())
             self._writer.close()
             with contextlib.suppress(ConnectionError, OSError):
                 await self._writer.wait_closed()
@@ -892,6 +1046,8 @@ class OcfCloud:
         self.devices: dict[str, CloudDevice] = {}  # by the caller's key
         self._server: asyncio.Server | None = None
         self._sessions: set[_Session] = set()
+        self._bound: tuple[str | None, int] | None = None  # where `resume` listens
+        self._paused = False
 
     def allow(self, key: str, token: str, device_id: str | None = None) -> CloudDevice:
         """Serve a TV under `key` (e.g. a config entry id).
@@ -927,7 +1083,7 @@ class OcfCloud:
         """Stop serving a TV and drop its connection."""
         device = self.devices.pop(key, None)
         if device is not None and device._session is not None:  # noqa: SLF001
-            device._session.close()  # noqa: SLF001
+            device._session.close("the TV was removed")  # noqa: SLF001
 
     def _notify(self, device: CloudDevice) -> None:
         if self._listener is not None:
@@ -957,20 +1113,50 @@ class OcfCloud:
             return None
         return int(self._server.sockets[0].getsockname()[1])
 
+    @property
+    def paused(self) -> bool:
+        """Whether `pause` closed the listener and `resume` has not reopened it."""
+        return self._paused
+
     async def start(self, port: int, host: str | None = None) -> None:
         """Listen; raises `OSError` if the port is taken."""
         self._server = await asyncio.start_server(
             self._handle, host, port, ssl=self._ssl, ssl_handshake_timeout=10
         )
+        self._bound = (host, self.port or port)
+        self._paused = False
 
-    async def stop(self) -> None:
-        """Close the listener and every connection."""
+    async def _close_listener(self, reason: str) -> None:
         if self._server is not None:
             self._server.close()
             for session in list(self._sessions):
-                session.close()
+                session.close(reason)
             await self._server.wait_closed()
             self._server = None
+
+    async def stop(self) -> None:
+        """Close the listener and every connection."""
+        self._paused = False
+        await self._close_listener("the cloud was stopped")
+
+    async def pause(self) -> None:
+        """Close the listener and every connection, but keep the TVs allowed.
+
+        For when every TV sleeps (#12): the TVs find a closed port instead of a
+        cloud to sign in to. Unlike `stop` the `CloudDevice`s survive, so what
+        holds them keeps working, and `resume` listens again.
+        """
+        if self._server is None:
+            return
+        await self._close_listener("local control paused while the TV sleeps")
+        self._paused = True
+
+    async def resume(self) -> None:
+        """Listen again where `pause` stopped; raises `OSError` if the port is taken."""
+        if not self._paused or self._server is not None or self._bound is None:
+            return
+        host, port = self._bound
+        await self.start(port, host)
 
     async def _handle(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter

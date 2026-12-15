@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import asdict
+from datetime import UTC, datetime
 from typing import Any
 
 from aiosamstream import SAMSTREAM_APP_ID, OcfError
@@ -16,6 +17,7 @@ from homeassistant.core import HomeAssistant
 
 from . import SamstreamConfigEntry
 from .app_signing import async_load_signing
+from .conflicts import describe_conflicts, find_conflicts
 from .const import (
     CONF_AUTHOR_P12,
     CONF_DISTRIBUTOR_P12,
@@ -27,6 +29,7 @@ from .const import (
     CONF_TV_SECRET,
 )
 from .ocf import async_get_service
+from .power_probe import async_last_capture
 from .tv_session import current_command
 
 TO_REDACT = {
@@ -73,6 +76,30 @@ TO_REDACT = {
     "x.com.samsung.rmd",
 }
 _READ_ALL_TIMEOUT = 240
+PROVISIONING = "/sec/provisioninginfo"
+LAST_STATUS = "x.com.samsung.provisioning.laststatus"
+
+
+def decode_laststatus(text: Any) -> dict[str, Any] | None:
+    """Turn the TV's cloud-agent log into UTC times (#12).
+
+    The TV keeps its last ten cloud events as `last;session;model;<unix time>
+    <code>,...`. Codes seen: CS01 connecting, CS20 sign-in sent, CS21 signed in,
+    CE20-3 sign-in failed, ES21 an Easy Setup resource was read. Only the times
+    and codes are kept (the session and model parts are identifiers).
+    """
+    if not isinstance(text, str):
+        return None
+    head = text.partition(";")[0]
+    ring = text.split(";", 3)[3] if text.count(";") >= 3 else text  # noqa: PLR2004
+    events = []
+    for item in ring.split(","):
+        stamp, _, code = item.strip().partition(" ")
+        if not stamp.isdigit():
+            return {"last": head, "events": [], "raw_format_unknown": True}
+        when = datetime.fromtimestamp(int(stamp), UTC).isoformat(timespec="seconds")
+        events.append({"time": when, "code": code})
+    return {"last": head, "events": events}
 
 
 def _jsonable(value: Any) -> Any:
@@ -113,7 +140,13 @@ async def async_get_config_entry_diagnostics(
     command = current_command(hass, entry)
     service = async_get_service(hass)
     device = coordinator.ocf_device
-    return async_redact_data(
+    resources = await _ocf_resources(device)
+    provisioning = (
+        resources.get("resources", {}).get(PROVISIONING)
+        if isinstance(resources, dict)
+        else None
+    )
+    result = async_redact_data(
         {
             "entry": {
                 "title": entry.title,
@@ -134,6 +167,11 @@ async def async_get_config_entry_diagnostics(
             # regular check (a repeated line is counted, with the slowest answer)
             # and the power commands it sent. Times are UTC.
             "contact_log": list(coordinator.contact_log),
+            # Other Samsung-related entries for this TV (Samsung TV, SamsungTV
+            # Smart, SmartThings, LocalThings): two apps on one TV can fight (#12).
+            "other_integrations": describe_conflicts(
+                find_conflicts(hass, entry, state.info)
+            ),
             # When that log began (Samstream loaded or Home Assistant restarted).
             "contact_log_started": coordinator.log_started,
             "apps": {
@@ -152,7 +190,10 @@ async def async_get_config_entry_diagnostics(
             },
             # Local control: never the CA key or the TV's token (redacted above).
             "local_control": {
-                "listening": service.cloud is not None,
+                "listening": service.cloud is not None and not service.cloud.paused,
+                # Closed on purpose while every TV sleeps (#12).
+                "paused": service.cloud is not None and service.cloud.paused,
+                "asleep": coordinator.local_control_asleep,
                 "problem": service.problem,
                 "address": service.cis(),
                 "tv_connected": device.connected if device else None,
@@ -160,7 +201,14 @@ async def async_get_config_entry_diagnostics(
                 # power changes the TV reported, oldest first (UTC).
                 "journal": list(device.journal) if device else None,
                 "state": asdict(state.ocf) if state.ocf else None,
-                "resources": await _ocf_resources(device),
+                "resources": resources,
+                # The TV's own log of its cloud connection (read first, so our
+                # reads do not fill it), as times: what it did before it went quiet.
+                "cloud_agent_log": decode_laststatus(
+                    provisioning.get(LAST_STATUS)
+                    if isinstance(provisioning, dict)
+                    else None
+                ),
             },
             "signing": (
                 {
@@ -176,3 +224,7 @@ async def async_get_config_entry_diagnostics(
         },
         TO_REDACT,
     )
+    # TEMPORARY (issue #32): the last power test, already redacted by its own
+    # rules; kept out of `TO_REDACT`, which would blank its `ip` and `url` keys.
+    result["power_probe"] = await async_last_capture(hass, entry)
+    return result

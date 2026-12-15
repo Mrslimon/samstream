@@ -34,12 +34,15 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from .conflicts import entry_is_sleepy_frame
 from .const import (
     APP_SCAN_INTERVAL,
     CONF_IP_CONTROL,
     CONF_IP_CONTROL_PORT,
     CONF_IP_CONTROL_TOKEN,
+    CONF_OCF_PING_CHANGED,
     CONF_OCF_PROFILE,
+    CONF_OCF_SLEEP,
     CONF_SCAN_INTERVAL,
     CONF_TV_SECRET,
     CONF_WOL_TARGET,
@@ -55,6 +58,7 @@ from .const import (
 from .installer import async_list_apps, async_start_notifier
 from .logos import async_app_logos
 from .notifier import Playback, async_notifier_alive, async_playback
+from .ocf import async_get_service as async_get_ocf_service
 
 if TYPE_CHECKING:
     from . import SamstreamConfigEntry
@@ -76,6 +80,23 @@ CONTACT_LOG_SIZE = 400
 # no answer: refused means its network is up, a timeout means nothing answers.
 PROBE_PORTS = (8001, 8002)
 PROBE_TIMEOUT = 2.0
+
+# Polls in a row that find the TV in standby or silent before local control leaves it
+# alone (#12); one is enough when the TV itself reported power off.
+SLEEP_POLLS = 2
+# Local control lines mirrored into the contact log: at most this many a minute (a TV
+# that re-dials every second would push the polls out of the log), the rest counted.
+OCF_LOG_PER_MINUTE = 10
+OCF_LOGGED_EVENTS = frozenset(
+    {
+        "connected",
+        "signed out",
+        "replaced",
+        "disconnected",
+        "ended after sign-out",
+        "sign-in ignored",
+    }
+)
 
 # How long a camera or message waits to learn which app is on screen.
 FOREGROUND_BUDGET_SECONDS = 6.0
@@ -180,6 +201,12 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self._apps_scanned_at: float | None = None
         # The TV's connection to HA's local OCF cloud, when local control is on.
         self.ocf_device: CloudDevice | None = None
+        # Local control leaves a sleeping 2020/2021 Frame alone (#12).
+        self._off_polls = 0
+        self._sleeping = False
+        self._ocf_log_window = 0.0
+        self._ocf_log_count = 0
+        self._ocf_log_left_out = 0
         # The art channel answered on a TV that does not say it is a Frame.
         self.art_found = False
         self._reading_playback = False
@@ -312,10 +339,12 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             if previous is not None and previous.is_on:
                 _LOGGER.info("%s is off or unreachable", self.config_entry.title)
                 await self.tv.close()
+            self._async_note_sleep(off=True, info=previous.info if previous else None)
             return SamstreamState(is_on=False, info=previous.info if previous else None)
 
         is_on = info.power_on is not False
         self.note_contact("poll: on" if is_on else "poll: standby", None, started)
+        self._async_note_sleep(off=not is_on, info=info)
         if not is_on:
             if previous is not None and previous.is_on:
                 await self.tv.close()
@@ -518,6 +547,118 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             self._notifier_wait = min(self._notifier_wait * 2, NOTIFIER_RETRY_MAX)
             self._starting_notifier = False
 
+    @property
+    def local_control_asleep(self) -> bool:
+        """Whether local control is leaving this sleeping TV alone (#12)."""
+        return self._sleeping
+
+    @callback
+    def async_restore_ocf(self) -> None:
+        """Give the TV's local-control connection what was saved of it, and a log.
+
+        A Tizen 6.5 TV posts its profile only during setup and refuses the usual
+        keep-alive answer (#37): both are kept in the entry, so a restart does not
+        cost it a failed connection.
+        """
+        device = self.ocf_device
+        if device is None:
+            return
+        data = self.config_entry.data
+        if CONF_OCF_PROFILE in data:
+            device.profile = data[CONF_OCF_PROFILE]
+        if CONF_OCF_PROFILE in data or data.get(CONF_OCF_PING_CHANGED):
+            device.ping_changed = True
+        device.on_note = self._async_ocf_note
+
+    @callback
+    def _async_ocf_note(self, event: str, detail: str | None) -> None:
+        """Mirror local control's sign-ins and disconnects into the contact log.
+
+        With the TV's power at that moment, and what went over the connection
+        (requests, and how many the TV never answered), next to the polls.
+        """
+        if event not in OCF_LOGGED_EVENTS:
+            return
+        now = time.monotonic()
+        if now - self._ocf_log_window > 60:  # noqa: PLR2004
+            if self._ocf_log_left_out:
+                self.note_contact(
+                    "local control: lines left out",
+                    f"{self._ocf_log_left_out} more in a minute; "
+                    "the local_control journal has them",
+                )
+            self._ocf_log_window = now
+            self._ocf_log_count = self._ocf_log_left_out = 0
+        if self._ocf_log_count >= OCF_LOG_PER_MINUTE:
+            self._ocf_log_left_out += 1
+            return
+        self._ocf_log_count += 1
+        device = self.ocf_device
+        power = device.state.power if device else None
+        self.note_contact(
+            f"local control: {event}",
+            f"TV power {power}" + (f"; {detail}" if detail else ""),
+        )
+
+    def _sleep_gate(self, info: DeviceInfo | None = None) -> bool:
+        """Whether local control leaves this TV alone while it sleeps (#12).
+
+        On by default for a 2020 or 2021 Frame, where a night of local control
+        was followed by a TV that ignored its own remote; the `ocf_sleep` option
+        overrides. Needs local control on.
+        """
+        if self.ocf_device is None:
+            return False
+        entry = self.config_entry
+        if (option := entry.options.get(CONF_OCF_SLEEP)) is not None:
+            return bool(option)
+        known = info or (self.data.info if self.data else None)
+        return entry_is_sleepy_frame(entry, known)
+
+    @callback
+    def _async_note_sleep(self, *, off: bool, info: DeviceInfo | None) -> None:
+        """Follow the TV's power for local control: quiet while it sleeps (#12).
+
+        Two polls in a row that find it in standby or silent put it to sleep (one
+        if the TV itself said power off over local control); a poll that finds it
+        on wakes it. Waking also reads its state again on a connection made while
+        it slept, whatever stale power the TV was last known to have.
+        """
+        device = self.ocf_device
+        if device is None:
+            return
+        if not off:
+            self._off_polls = 0
+            if self._sleeping:
+                self._async_set_sleeping(sleeping=False)
+            else:
+                device.resume()
+            return
+        if not self._sleep_gate(info):
+            return
+        self._off_polls += 1
+        if self._off_polls >= SLEEP_POLLS or device.state.power is False:
+            self._async_set_sleeping(sleeping=True)
+
+    @callback
+    def _async_set_sleeping(self, *, sleeping: bool) -> None:
+        if sleeping == self._sleeping:
+            return
+        self._sleeping = sleeping
+        self.note_contact(
+            "local control: TV asleep, going quiet"
+            if sleeping
+            else "local control: TV awake again",
+            None,
+        )
+        self.config_entry.async_create_background_task(
+            self.hass,
+            async_get_ocf_service(self.hass).async_set_asleep(
+                self.config_entry.entry_id, sleeping
+            ),
+            f"{DOMAIN}_ocf_sleep",
+        )
+
     def ocf_state(self) -> OcfTvState | None:
         """Return the TV's local-control state if it reported within OCF_FRESH."""
         device = self.ocf_device
@@ -577,6 +718,15 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self._async_save_profile(_device)
         reported = self.ocf_state()
         if (
+            reported is not None
+            and reported.power is False
+            and self.data is not None
+            and not self.data.is_on
+            and self._sleep_gate()
+        ):
+            # The TV says off and the poll agrees: no need to wait for a second poll.
+            self._async_set_sleeping(sleeping=True)
+        if (
             self.data is not None
             and reported is not None
             and reported.power is not None
@@ -593,21 +743,25 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
 
     @callback
     def _async_save_profile(self, device: CloudDevice) -> None:
-        """Keep a Tizen 6.5 TV's profile: it posts it only during setup (#37)."""
+        """Keep what a Tizen 6.5 TV needs: its profile and its keep-alive quirk (#37).
+
+        It posts the profile only during setup, and a TV that repeated its ping
+        would otherwise cost a failed connection after every restart.
+        """
         entry = self.config_entry
-        if (
-            not device.ping_changed
-            or device.profile is None
-            or entry.data.get(CONF_OCF_PROFILE) == device.profile
-        ):
+        if not device.ping_changed:
             return
-        try:
-            json.dumps(device.profile)
-        except TypeError, ValueError:
-            return
-        self.hass.config_entries.async_update_entry(
-            entry, data={**entry.data, CONF_OCF_PROFILE: device.profile}
-        )
+        data = dict(entry.data)
+        data[CONF_OCF_PING_CHANGED] = True
+        if device.profile is not None:
+            try:
+                json.dumps(device.profile)
+            except TypeError, ValueError:
+                pass
+            else:
+                data[CONF_OCF_PROFILE] = device.profile
+        if data != dict(entry.data):
+            self.hass.config_entries.async_update_entry(entry, data=data)
 
     async def async_current_app(self) -> str | None:
         """App on screen right now (fresh check); None for home or Live TV.

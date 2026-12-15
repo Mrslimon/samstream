@@ -350,8 +350,15 @@ Two causes, found by logging every message both ways (`aiosamstream.ocf` at debu
    refresh makes its cloud client sign out and dial again (same as TizenRT `st_things`
    `handle_refresh_token_cb` -> `force_session_stop` + `log_in_out_to_cloud`). `expiresin` 3600 and -1 both
    triggered it; **`expiresin` = 1 year** stops it.
-2. **Keep-alive reply.** The TV then hung up right after `POST /oic/ping {in: 8}`: answer ping **`2.03 Valid`
-   with no body** (IoTivity's KeepAliveResource), not `2.04 {}`.
+2. **Keep-alive reply.** The TV then hung up right after `POST /oic/ping {in: 8}`: on the QN800C, answer ping
+   **`2.03 Valid` with no body**, not `2.04 {}` (verified there; that 2.03 is "as IoTivity answers" is not
+   verified, see below). A Tizen 6.5 TV (2022 Frame, #37) hangs up 25-50 ms after the 2.03 answer to its second
+   `{in: 8}`. It sends two different POSTs to `/oic/ping`: `{inarray: [1, 8, 59]}` (the interval list) and
+   `{in: 8}` (the interval it chose). Once a TV repeats the same ping within 30 s (it refused 2.03), the cloud
+   answers 2.04 and echoes the TV's own value (`{inarray: [...]}` / `{in: n}`). The reporter's reading of
+   TizenRT `things_ping.c` is that only 2.04 counts as success there, and IoTivity 1.2 answers 2.04 with
+   `{in: <interval>}`. Whether the 2022 Frame stays connected with the echo is **untested**; the reporter had
+   already tried 2.04 with `{in: 8}` alone by hand and it still dropped.
 With both, one connection holds for minutes. Answering `/x.com.samsung/device/slaves` or
 `/oic/account/profile/device` with guessed content brings the storm back (the TV parses them); keep `{}`.
 Pushes on the TV's own `/service/observe` subscription (6 payload shapes) drew no reaction.

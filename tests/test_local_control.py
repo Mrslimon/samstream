@@ -11,7 +11,14 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 import pytest
-from aiosamstream import SAMSTREAM_APP_ID, AppStatus, OcfError, OcfTvOwnedError
+from aiosamstream import (
+    SAMSTREAM_APP_ID,
+    AppStatus,
+    DeviceInfo,
+    OcfError,
+    OcfTvOwnedError,
+    SamstreamConnectionError,
+)
 from aiosamstream.ocf import (
     CloudDevice,
     OnboardResult,
@@ -30,6 +37,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.samstream import coordinator as coordinator_module
 from custom_components.samstream.config_flow import (
     SamstreamConfigFlow,
     SamstreamOptionsFlow,
@@ -39,8 +47,11 @@ from custom_components.samstream.const import (
     CONF_OCF_DEVICE_UUID,
     CONF_OCF_HOST,
     CONF_OCF_OWNER_PSK,
+    CONF_OCF_PING_CHANGED,
     CONF_OCF_PORT,
+    CONF_OCF_PROFILE,
     CONF_OCF_SECURE_PORT,
+    CONF_OCF_SLEEP,
     CONF_OCF_TOKEN,
     CONF_OCF_WELCOME,
     DOMAIN,
@@ -1339,3 +1350,241 @@ async def test_options_reset_is_always_offered_and_clears_the_stale_credential(
     assert result["step_id"] == "local_control_pin"
     assert ocf_entry.data[CONF_OCF_OWNER_PSK] is None
     assert ocf_entry.data[CONF_OCF_SECURE_PORT] is None
+
+
+# --- #12: a sleeping 2020/2021 Frame is left alone ---------------------------------
+
+
+SLEEPY_FRAME = replace(TV_INFO, frame_tv=True, year=2020, model_code="20_NIKEM_FRAME")
+
+
+async def _poll(
+    hass: HomeAssistant, entry: MockConfigEntry, mock_tv: MagicMock, info: DeviceInfo
+) -> None:
+    mock_tv.device_info.return_value = info
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_a_2020_frame_that_sleeps_pauses_the_cloud(
+    hass: HomeAssistant,
+    ocf_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+) -> None:
+    service = async_get_service(hass)
+    coordinator = ocf_entry.runtime_data.coordinator
+    device = coordinator.ocf_device
+    assert device is not None
+    assert service.cloud is not None
+    assert not service.cloud.paused
+
+    # One poll in standby is not enough (a TV answers slowly now and then).
+    await _poll(hass, ocf_entry, mock_tv, replace(SLEEPY_FRAME, power_on=False))
+    assert not coordinator.local_control_asleep
+    assert not service.cloud.paused
+    # Two in a row are: the TV is quiet, and the only TV asleep closes the cloud.
+    await _poll(hass, ocf_entry, mock_tv, replace(SLEEPY_FRAME, power_on=False))
+    assert coordinator.local_control_asleep
+    assert service.asleep == {ocf_entry.entry_id}
+    assert service.cloud.paused
+    assert device.quiet
+    assert service.cloud.devices == {ocf_entry.entry_id: device}  # still ours
+    assert coordinator.ocf_device is device
+    lines = [line["event"] for line in coordinator.contact_log]
+    assert "local control: TV asleep, going quiet" in lines
+
+    # A poll that finds it on brings the cloud back.
+    await _poll(hass, ocf_entry, mock_tv, replace(SLEEPY_FRAME, power_on=True))
+    assert not coordinator.local_control_asleep
+    assert not service.cloud.paused
+    assert service.cloud.port is not None
+    assert not device.quiet
+    assert service.asleep == set()
+    assert "local control: TV awake again" in [
+        line["event"] for line in coordinator.contact_log
+    ]
+
+
+async def test_an_unreachable_frame_counts_too_and_one_poll_is_enough_if_it_said_off(
+    hass: HomeAssistant,
+    ocf_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+) -> None:
+    coordinator = ocf_entry.runtime_data.coordinator
+    device = coordinator.ocf_device
+    assert device is not None
+    await _poll(hass, ocf_entry, mock_tv, SLEEPY_FRAME)  # learn it is a Frame
+    # The TV itself reported power off: the next poll that agrees is enough.
+    device._update(ocf_state.SWITCH, {"value": False})  # noqa: SLF001
+    mock_tv.device_info.side_effect = SamstreamConnectionError("down")
+    await coordinator.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert coordinator.local_control_asleep
+    mock_tv.device_info.side_effect = None
+
+
+async def test_other_tvs_are_left_as_before(
+    hass: HomeAssistant,
+    ocf_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+) -> None:
+    service = async_get_service(hass)
+    coordinator = ocf_entry.runtime_data.coordinator
+    for _ in range(4):
+        await _poll(hass, ocf_entry, mock_tv, replace(TV_INFO, power_on=False))
+    assert not coordinator.local_control_asleep
+    assert service.cloud is not None
+    assert not service.cloud.paused
+
+
+async def test_the_option_overrides_the_default(
+    hass: HomeAssistant, ocf_entry: MockConfigEntry, mock_tv: MagicMock
+) -> None:
+    # Switched off for a Frame...
+    hass.config_entries.async_update_entry(
+        ocf_entry, options={**ocf_entry.options, CONF_OCF_SLEEP: False}
+    )
+    await hass.async_block_till_done()  # the entry reloads for an option
+    for _ in range(3):
+        await _poll(hass, ocf_entry, mock_tv, replace(SLEEPY_FRAME, power_on=False))
+    assert not ocf_entry.runtime_data.coordinator.local_control_asleep
+    # ...and switched on for another model.
+    hass.config_entries.async_update_entry(
+        ocf_entry, options={**ocf_entry.options, CONF_OCF_SLEEP: True}
+    )
+    await hass.async_block_till_done()
+    for _ in range(2):
+        await _poll(hass, ocf_entry, mock_tv, replace(TV_INFO, power_on=False))
+    assert ocf_entry.runtime_data.coordinator.local_control_asleep
+    cloud = async_get_service(hass).cloud
+    assert cloud is not None
+    assert cloud.paused
+
+
+async def test_the_cloud_stays_up_while_another_tv_is_awake(
+    hass: HomeAssistant,
+    ocf_entry: MockConfigEntry,
+) -> None:
+    service = async_get_service(hass)
+    assert service.cloud is not None
+    mine = ocf_entry.entry_id
+    other = service.cloud.allow("other-tv", "another-long-access-token")
+    service.listeners["other-tv"] = lambda _device: None
+    mine_device = service.cloud.devices[mine]
+
+    await service.async_set_asleep(mine, True)
+    assert not service.cloud.paused  # the other TV is awake
+    assert mine_device.asleep
+    assert not other.asleep
+    await service.async_set_asleep("other-tv", True)
+    assert service.cloud.paused  # now every TV sleeps
+    # Either one waking is enough to listen again; the other stays quiet.
+    await service.async_set_asleep(mine, False)
+    assert not service.cloud.paused
+    assert not mine_device.asleep
+    assert other.asleep
+    # A TV that is removed while the rest sleep.
+    await service.async_set_asleep(mine, True)
+    assert service.cloud.paused
+    service.listeners.pop("other-tv")
+    service.cloud.forget("other-tv")
+    await service.async_set_asleep(mine, True)
+    assert service.cloud.paused
+    # An unknown key does nothing, and never raises.
+    await service.async_set_asleep("not-a-tv", True)
+    assert "not-a-tv" not in service.asleep
+
+
+async def test_a_new_tv_brings_a_paused_cloud_back(
+    hass: HomeAssistant,
+    ocf_entry: MockConfigEntry,
+) -> None:
+    service = async_get_service(hass)
+    assert service.cloud is not None
+    await service.async_set_asleep(ocf_entry.entry_id, True)
+    assert service.cloud.paused
+    await service.async_hold("setup-flow", "held-long-access-token")
+    assert not service.cloud.paused
+    service.async_release_hold("setup-flow")
+    await hass.async_block_till_done()
+
+
+async def test_saved_for_the_next_start_without_a_profile(
+    hass: HomeAssistant,
+    ocf_entry: MockConfigEntry,
+) -> None:
+    coordinator = ocf_entry.runtime_data.coordinator
+    device = coordinator.ocf_device
+    assert device is not None
+    coordinator.async_ocf_updated(device)
+    assert CONF_OCF_PING_CHANGED not in ocf_entry.data  # nothing to keep yet
+    device.ping_changed = True  # the TV repeated its ping; it posted no profile
+    coordinator.async_ocf_updated(device)
+    assert ocf_entry.data[CONF_OCF_PING_CHANGED] is True
+    assert CONF_OCF_PROFILE not in ocf_entry.data
+    # What a restart does with it.
+    device.ping_changed = False
+    coordinator.async_restore_ocf()
+    assert device.ping_changed
+    # A profile is kept as before.
+    device.profile = {"devices": [{"di": "x"}]}
+    coordinator.async_ocf_updated(device)
+    assert ocf_entry.data[CONF_OCF_PROFILE] == device.profile
+
+
+async def test_sign_ins_and_disconnects_reach_the_contact_log(
+    hass: HomeAssistant,
+    ocf_entry: MockConfigEntry,
+) -> None:
+    coordinator = ocf_entry.runtime_data.coordinator
+    device = coordinator.ocf_device
+    assert device is not None
+    coordinator.contact_log.clear()
+    device._update(ocf_state.SWITCH, {"value": True})  # noqa: SLF001
+    device.note("connected")
+    device.note("disconnected", "lasted 3 s; we sent 20 requests, 2 never answered")
+    device.note("tv power", "True -> False")  # not a connection event
+    first, second = coordinator.contact_log
+    assert first["event"] == "local control: connected"
+    assert first["detail"] == "TV power True"
+    assert second["event"] == "local control: disconnected"
+    assert "TV power True" in second["detail"]
+    assert "2 never answered" in second["detail"]
+
+
+async def test_a_reconnect_storm_does_not_flood_the_contact_log(
+    hass: HomeAssistant,
+    ocf_entry: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    coordinator = ocf_entry.runtime_data.coordinator
+    device = coordinator.ocf_device
+    assert device is not None
+    coordinator.contact_log.clear()
+    clock = [1000.0]
+    monkeypatch.setattr(coordinator_module.time, "monotonic", lambda: clock[0])
+    for i in range(50):
+        device.note("disconnected", f"lasted {i} s")
+    assert len(coordinator.contact_log) == coordinator_module.OCF_LOG_PER_MINUTE
+    clock[0] += 61
+    device.note("connected")
+    left_out = [line for line in coordinator.contact_log if "left out" in line["event"]]
+    assert len(left_out) == 1
+    assert "40 more" in left_out[0]["detail"]
+
+
+async def test_diagnostics_show_the_journal_times_and_the_other_integrations(
+    hass: HomeAssistant,
+    ocf_entry: MockConfigEntry,
+) -> None:
+    device = ocf_entry.runtime_data.coordinator.ocf_device
+    assert device is not None
+    device.note("connected")
+    diagnostics = await async_get_config_entry_diagnostics(hass, ocf_entry)
+    line = diagnostics["local_control"]["journal"][-1]
+    assert line["event"] == "connected"
+    assert line["time"].endswith("+00:00")  # not **REDACTED**
+    assert diagnostics["other_integrations"] == []
+    assert diagnostics["local_control"]["paused"] is False
+    assert diagnostics["local_control"]["asleep"] is False
+    assert diagnostics["local_control"]["cloud_agent_log"] is None

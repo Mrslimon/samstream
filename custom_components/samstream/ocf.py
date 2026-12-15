@@ -114,6 +114,9 @@ class OcfService:
     listeners: dict[str, Any] = field(default_factory=dict)
     # TVs set up before their config entry exists: token -> the setup flow's key.
     held: dict[str, str] = field(default_factory=dict)
+    # Keys of the TVs that sleep (#12). While every TV of the cloud sleeps the server
+    # is paused; one that wakes brings it back.
+    asleep: set[str] = field(default_factory=set)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def cloud_address(self) -> str | None:
@@ -164,6 +167,7 @@ class OcfService:
         if not entry.options.get(CONF_OCF) or not token:
             return None
         self.listeners[entry.entry_id] = on_update
+        self.asleep.discard(entry.entry_id)
         await self.async_refresh()
         if self.cloud is None:
             return None
@@ -173,7 +177,9 @@ class OcfService:
             if (device := self.cloud.devices.pop(key, None)) is not None:
                 self.cloud.devices[entry.entry_id] = device
                 return device
-        return self.cloud.allow(entry.entry_id, token)
+        device = self.cloud.allow(entry.entry_id, token)
+        await self._async_sync_sleep()  # a new TV is awake: listen if paused
+        return device
 
     async def async_unregister(self, entry: SamstreamConfigEntry) -> None:
         """Stop serving this TV; stop the server after the last one."""
@@ -189,7 +195,9 @@ class OcfService:
         await self.async_refresh()
         if self.cloud is None:
             return None
-        return self.cloud.allow(key, token)
+        device = self.cloud.allow(key, token)
+        await self._async_sync_sleep()
+        return device
 
     @callback
     def async_release_hold(self, key: str) -> None:
@@ -200,11 +208,56 @@ class OcfService:
 
     async def _async_drop(self, key: str) -> None:
         self.listeners.pop(key, None)
+        self.asleep.discard(key)
         if self.cloud is not None:
             self.cloud.forget(key)
         if not self.listeners:
             async with self._lock:
                 await self._async_stop()
+        else:
+            await self._async_sync_sleep()
+
+    async def async_set_asleep(self, key: str, asleep: bool) -> None:  # noqa: FBT001
+        """Tell the cloud that a TV sleeps (or is awake again). Never raises.
+
+        A sleeping TV is sent nothing and its sign-in is closed unanswered. When
+        every TV of the cloud sleeps the server is closed (a TV then finds a
+        closed port); any TV waking opens it again.
+        """
+        cloud = self.cloud
+        device = cloud.devices.get(key) if cloud else None
+        if device is None:
+            self.asleep.discard(key)
+            return
+        if asleep:
+            self.asleep.add(key)
+            device.quiet = device.asleep = True
+        else:
+            self.asleep.discard(key)
+            device.resume()
+        await self._async_sync_sleep()
+
+    async def _async_sync_sleep(self) -> None:
+        """Pause the server while every TV sleeps, and resume it when one wakes."""
+        async with self._lock:
+            cloud = self.cloud
+            if cloud is None:
+                return
+            if cloud.devices and set(cloud.devices) <= self.asleep:
+                await cloud.pause()
+            elif cloud.paused:
+                try:
+                    await cloud.resume()
+                except OSError as err:
+                    _LOGGER.warning(
+                        "Local control cannot listen again on %s: %s",
+                        self.settings.port if self.settings else "its port",
+                        err,
+                    )
+                    self._set_problem("port_in_use")
+                else:
+                    if self.problem == "port_in_use":
+                        self._set_problem(None)
 
     @callback
     def _notify(self, device: CloudDevice) -> None:

@@ -41,12 +41,12 @@ from .art_gallery import (
     SamstreamArtUploadView,
 )
 from .art_gallery import forget as forget_art_gallery
+from .conflicts import async_forget_entry_issues, async_setup_conflicts
 from .const import (
     ATTR_APP_ID,
     ATTR_PATH,
     CERT_CHECK_INTERVAL,
     CONF_OCF_OWNER_PSK,
-    CONF_OCF_PROFILE,
     CONF_OCF_SECURE_PORT,
     CONF_TOKEN,
     CORNER_FITS,
@@ -67,6 +67,7 @@ from .installer import async_bundled_version
 from .notifier import notification_icon, notification_image
 from .ocf import async_get_service as async_get_ocf_service
 from .onboard_tool import SamstreamOnboardToolView
+from .power_probe import async_setup_power_probe
 from .signin import SamstreamSignInView
 from .stream_relay import SamstreamMjpegView, SamstreamStreamView
 from .tv_session import SamstreamTvSessionView
@@ -442,6 +443,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         func="async_refresh_settings",
         supports_response=SupportsResponse.OPTIONAL,
     )
+    # TEMPORARY diagnostic for issue #32 (see power_probe.py); delete with it.
+    async_setup_power_probe(hass)
     return True
 
 
@@ -483,9 +486,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SamstreamConfigEntry) ->
     coordinator.ocf_device = await async_get_ocf_service(hass).async_register(
         entry, coordinator.async_ocf_updated
     )
-    if (device := coordinator.ocf_device) and CONF_OCF_PROFILE in entry.data:
-        device.profile = entry.data[CONF_OCF_PROFILE]
-        device.ping_changed = True
+    coordinator.async_restore_ocf()
+    async_setup_conflicts(hass)  # #12: repairs about another app on the same TV
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(coordinator.async_watch_playback())
     async_setup_voice(hass, entry)
@@ -546,6 +548,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: SamstreamConfigEntry) -
     raised.
     """
     ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_IP_CONTROL}_{entry.entry_id}")
+    async_forget_entry_issues(hass, entry.entry_id)
     owner = entry.data.get(CONF_OCF_OWNER_PSK)
     if not owner:
         return
