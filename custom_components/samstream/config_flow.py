@@ -379,6 +379,7 @@ class _LocalControlSteps(ConfigEntryBaseFlow):
         service = async_get_service(self.hass)
         settings = await service.async_load()
         cis = service.cis()
+        owner_psk: str | None = None  # set only when this run owned the TV
         if self._lc_mode == "pin" and cis is not None:
             # Reuse the secure port found on the connect screen: per the
             # protocol doc (ocf-local-protocol.md 2 and 10) it changes only on
@@ -425,6 +426,7 @@ class _LocalControlSteps(ConfigEntryBaseFlow):
             if result is None:  # every attempt exhausted without a result
                 return "failed"
             self._lc_onboarded = True
+            owner_psk = result.owner_psk_hex
             self._lc_store(
                 {
                     CONF_OCF_OWNER_PSK: result.owner_psk_hex,
@@ -432,7 +434,43 @@ class _LocalControlSteps(ConfigEntryBaseFlow):
                     CONF_OCF_SECURE_PORT: result.secure_port,
                 }
             )
-        return "done" if await self._await_dial_in() else "trouble"
+        if await self._await_dial_in():
+            return "done"
+        if owner_psk:
+            await self._release_after_no_dial_in(owner_psk)
+        return "trouble"
+
+    async def _release_after_no_dial_in(self, owner: str) -> None:
+        """Hand a TV we just owned back, so the retry gets a PIN again.
+
+        Without this the next attempt finds the TV owned (by this very setup)
+        and reports SmartThings as the owner, which only a Smart Hub reset
+        cures. Best effort: the retry still works if this fails.
+        """
+        settings = await async_get_service(self.hass).async_load()
+        try:
+            await self.hass.async_add_executor_job(
+                partial(
+                    release_tv,
+                    self._lc_host(),
+                    settings.obt_uuid,
+                    owner,
+                    self._ocf_port,
+                )
+            )
+        except OcfError as err:
+            _LOGGER.info(
+                "Local control: could not release %s: %s", self._lc_host(), err
+            )
+            return
+        self._lc_store(
+            {
+                CONF_OCF_OWNER_PSK: None,
+                CONF_OCF_DEVICE_UUID: None,
+                CONF_OCF_SECURE_PORT: None,
+            }
+        )
+        self._ocf_port = None
 
     async def _await_dial_in(self) -> bool:
         """Return True once the TV holds a connection to the cloud, else time out."""
@@ -1612,7 +1650,14 @@ class SamstreamOptionsFlow(_LocalControlSteps, _IpControlSteps, OptionsFlow):
             except ValueError, TypeError, UnsupportedAlgorithm:
                 return settings, "invalid_cloud_identity"
         host = str(user_input.get(CONF_OCF_HOST) or "").strip() or None
-        return CloudSettings(identity, int(user_input[CONF_OCF_PORT]), host), None
+        # Keep the owner UUID: a new one on every Submit would orphan a TV that
+        # this Home Assistant already owns, and its release would then fail.
+        return (
+            CloudSettings(
+                identity, int(user_input[CONF_OCF_PORT]), host, settings.obt_uuid
+            ),
+            None,
+        )
 
     async def async_step_app_signing(
         self, user_input: dict[str, Any] | None = None

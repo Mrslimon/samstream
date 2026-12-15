@@ -1132,6 +1132,63 @@ async def test_first_setup_failure_offers_the_lan_helper(hass: HomeAssistant) ->
 
 
 @pytest.mark.usefixtures("mock_tv", "pairing_tv", "cloud_port")
+async def test_first_setup_no_dial_in_hands_the_tv_back(hass: HomeAssistant) -> None:
+    """Owned but never dialed in (#34): release it so the retry gets a PIN again."""
+    flows = hass.config_entries.flow
+    flow = await _to_local_offer(hass)
+    with (
+        patch(f"{FLOW}.discover", return_value=(40000, UUID)),
+        patch(f"{FLOW}.trigger_pin"),
+    ):
+        await flows.async_configure(flow, {"set_up": True})
+    with (
+        patch(f"{FLOW}.onboard_tv", return_value=ONBOARDED),
+        patch(f"{FLOW}.release_tv") as release,
+        patch.object(
+            SamstreamConfigFlow, "_await_dial_in", new=AsyncMock(return_value=False)
+        ),
+    ):
+        result = await flows.async_configure(flow, {"pin": "12345678"})
+        while result["type"] in PROGRESS:
+            await hass.async_block_till_done()
+            result = await flows.async_configure(flow)
+    assert result["step_id"] == "local_control_trouble"
+    release.assert_called_once()
+    owner = (await async_get_service(hass).async_load()).obt_uuid
+    assert release.call_args.args[1:3] == (owner, ONBOARDED.owner_psk_hex)
+    flows.async_abort(flow)
+    await hass.async_block_till_done()
+
+
+async def test_resubmitting_the_cloud_settings_keeps_the_owner_uuid(
+    hass: HomeAssistant, setup_entry: MockConfigEntry, cloud_port: int
+) -> None:
+    """Submit twice (#34): the owner UUID stays, or a held TV could not be released."""
+    options = hass.config_entries.options
+    seen = []
+    for _ in range(2):
+        result = await options.async_init(setup_entry.entry_id)
+        result = await options.async_configure(
+            result["flow_id"], {"next_step_id": "local_control"}
+        )
+        flow = result["flow_id"]
+        await options.async_configure(flow, {"next_step_id": "local_control_settings"})
+        with patch(f"{FLOW}.discover", side_effect=OcfError("unreachable")):
+            await options.async_configure(
+                flow,
+                {
+                    CONF_OCF_PORT: cloud_port,
+                    CONF_OCF_HOST: "127.0.0.1",
+                    CONF_OCF_TOKEN: TOKEN,
+                },
+            )
+        await hass.async_block_till_done()
+        options.async_abort(flow)
+        seen.append((await async_get_service(hass).async_load()).obt_uuid)
+    assert seen[0] == seen[1]
+
+
+@pytest.mark.usefixtures("mock_tv", "pairing_tv", "cloud_port")
 async def test_first_setup_unreachable_tv_uses_the_lan_helper(
     hass: HomeAssistant,
 ) -> None:

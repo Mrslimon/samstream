@@ -2,6 +2,13 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b13 (2026-12-15, beta)
+
+### 🔧 Setting up local control again after a try that did not connect
+
+- **Fixed:** Every time you pressed Submit on "Set up local control", Samstream made a new owner ID. A TV this Home Assistant already owned could then not be handed back, and the hand-back failed with "no server Finished" ([#34](https://github.com/Mrslimon/samstream/issues/34)). The owner ID is now kept.
+- **Changed:** When setup owns the TV but the TV never connects, Samstream now hands the TV back, so the next try gets a PIN again. Before, the retry said SmartThings owned the TV and only a Smart Hub reset cleared it. Not tested on a real TV yet.
+
 ## 0.5.1b12 (2026-12-15, beta)
 
 ### 🔊 Volume with a receiver, and older TVs that look on while off
