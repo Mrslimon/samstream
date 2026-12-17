@@ -46,7 +46,6 @@ from .const import (
     ATTR_APP_ID,
     ATTR_PATH,
     CERT_CHECK_INTERVAL,
-    SLEEPY_REFRESH_SECONDS,
     CONF_OCF_OWNER_PSK,
     CONF_OCF_SECURE_PORT,
     CONF_TOKEN,
@@ -59,6 +58,7 @@ from .const import (
     MAX_CORNER_SECONDS,
     NOTIFICATION_IMAGE_POSITIONS,
     NOTIFICATION_IMAGE_SIZES,
+    SLEEPY_REFRESH_SECONDS,
     TV_CORNERS,
 )
 from .coordinator import SamstreamCoordinator
