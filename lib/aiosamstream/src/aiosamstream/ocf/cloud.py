@@ -302,8 +302,8 @@ class CloudDevice:
         # re-reads, no idle pings (issue #12). It still answers what the TV asks.
         self.quiet = False
         # Seconds between our re-reads while the TV is awake; slower spares a TV that
-        # cannot take the default load (issue #12).
-        self.refresh_interval = REFRESH_INTERVAL
+        # cannot take the default load (issue #12); None means REFRESH_INTERVAL.
+        self.refresh_interval: float | None = None
         # Set (with `quiet`) while the TV sleeps and the caller wants it left alone:
         # its sign-in is then closed without any reply. See `resume`.
         self.asleep = False
@@ -778,7 +778,7 @@ class _Session:
         if not self._silent():
             self._observe_state()
         while not self._writer.is_closing():
-            await asyncio.sleep(device.refresh_interval)
+            await asyncio.sleep(device.refresh_interval or REFRESH_INTERVAL)
             if self._silent():
                 continue
             self._observe_state()  # no-op unless it was skipped while silent
