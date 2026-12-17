@@ -46,6 +46,7 @@ from .const import (
     ATTR_APP_ID,
     ATTR_PATH,
     CERT_CHECK_INTERVAL,
+    SLEEPY_REFRESH_SECONDS,
     CONF_OCF_OWNER_PSK,
     CONF_OCF_SECURE_PORT,
     CONF_TOKEN,
@@ -486,6 +487,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: SamstreamConfigEntry) ->
     coordinator.ocf_device = await async_get_ocf_service(hass).async_register(
         entry, coordinator.async_ocf_updated
     )
+    if coordinator.ocf_device is not None and coordinator._sleep_gate():  # noqa: SLF001
+        # 2020/21 Frames (#12): read the TV a 2.5 times less often while it is awake.
+        coordinator.ocf_device.refresh_interval = SLEEPY_REFRESH_SECONDS
     coordinator.async_restore_ocf()
     async_setup_conflicts(hass)  # #12: repairs about another app on the same TV
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

@@ -2,6 +2,12 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b15 (2026-12-18, beta)
+
+### 🖼️ Gentler on a 2020 or 2021 Frame
+
+- **Changed:** While a 2020 or 2021 Frame is awake, Samstream now re-reads its state over local control every 50 seconds instead of every 20, about 2.5 times fewer requests. A tester's Frame still died overnight with the quiet-at-night mode of 0.5.1b11, so this tests whether the load while it is awake is the cause. Other TVs are unchanged ([#12](https://github.com/Mrslimon/samstream/issues/12)).
+
 ## 0.5.1b14 (2026-12-17, beta)
 
 ### 🔐 Checking that the TV really stored our certificate

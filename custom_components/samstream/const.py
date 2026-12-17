@@ -72,6 +72,8 @@ ISSUE_OCF_FRAME: Final = "ocf_frame"
 OCF_ONBOARD_TIMEOUT: Final = 90
 # OCF state counts as live this long after the TV last answered. A connected TV is
 # re-read every 20 s (aiosamstream), and one that re-dials is back within seconds.
+# Seconds between local-control re-reads of a 2020/21 Frame that is awake (#12).
+SLEEPY_REFRESH_SECONDS: Final = 50.0
 OCF_FRESH: Final = timedelta(seconds=60)
 
 # TV app UI: "auto" follows the TV's own language.
