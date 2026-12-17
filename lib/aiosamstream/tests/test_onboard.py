@@ -385,3 +385,48 @@ def test_reset_support_is_unknown_when_the_tv_refuses_the_read(
     refused = onboard._parse_coap(_coap(2, 0x80, bytes([1, 2]), b""))  # noqa: SLF001
     monkeypatch.setattr(onboard, "_plain_request", lambda *_a: refused)
     assert onboard._tv_supports_reset("192.0.2.1")  # noqa: SLF001
+
+
+class _CredCoap:
+    """Stands in for _SecureCoap: stores a cred only under the names it accepts."""
+
+    def __init__(self, accepts: set[str], *, readable: bool = True) -> None:
+        self.accepts = accepts
+        self.readable = readable
+        self.names: list[str] = []
+        self.stored: list[dict[str, object]] = []
+
+    def post(self, href: str, body: dict[str, object], query: str | None = None) -> str:
+        cred = body["creds"][0]  # type: ignore[index]
+        self.names.append(cred["credusage"])
+        if cred["credusage"] in self.accepts:
+            self.stored.append(cred)
+        return "2.04"
+
+    def get(self, href: str, query: str | None = None) -> object:
+        if not self.readable:
+            msg = "no answer"
+            raise onboard.OcfOnboardError(msg)
+        return {"creds": list(self.stored)}
+
+
+def _install(coap: _CredCoap) -> None:
+    onboard._install_trust_ca(coap, "obt", "dev", b"CA")  # type: ignore[arg-type]  # noqa: SLF001
+
+
+def test_trust_ca_is_not_repeated_when_it_is_stored() -> None:
+    coap = _CredCoap({"trust_ca"})
+    _install(coap)
+    assert coap.names == ["trust_ca"]
+
+
+def test_trust_ca_falls_back_to_the_ocf_name_when_missing() -> None:
+    coap = _CredCoap({"oic.sec.cred.trustca"})
+    _install(coap)
+    assert coap.names == ["trust_ca", "oic.sec.cred.trustca"]
+
+
+def test_trust_ca_is_written_once_when_the_tv_cannot_be_read_back() -> None:
+    coap = _CredCoap(set(), readable=False)
+    _install(coap)
+    assert coap.names == ["trust_ca"]

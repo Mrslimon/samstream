@@ -2,6 +2,13 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b14 (2026-12-17, beta)
+
+### 🔐 Checking that the TV really stored our certificate
+
+- **New:** After the pairing PIN, Samstream now reads the TV's credentials back and checks that our certificate authority was stored. The result is in the Home Assistant log at info level (`onboard: trust CA as ... stored: ...`) ([#34](https://github.com/Mrslimon/samstream/issues/34)).
+- **Changed:** If the TV did not store it, Samstream writes it once more under the name the OCF standard uses (`oic.sec.cred.trustca`). A 2019 TV rejected our certificate with `unknown_ca` although the write went out, so this is a guess at why; it is not tested on that TV.
+
 ## 0.5.1b13 (2026-12-15, beta)
 
 ### 🔧 Setting up local control again after a try that did not connect

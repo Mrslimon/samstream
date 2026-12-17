@@ -570,14 +570,54 @@ def _provision_cloud(  # noqa: PLR0913, PLR0917
         coap.post(PSTAT, {"tm": 0})
         coap.post(PSTAT, {"cm": 0})
 
-        coap.post(
+        _install_trust_ca(coap, obt_uuid, device_uuid, ca_der)
+        _add_cloud_ace(coap, obt_uuid, cloud_uuid)
+        _point_cloud(coap, cis, access_token)
+    finally:
+        session.close()
+
+
+_TRUST_CA_NAMES = ("trust_ca", "oic.sec.cred.trustca")  # Samsung's, then OCF 1.x's
+
+
+def _trust_ca_stored(coap: _SecureCoap, ca_der: bytes) -> bool | None:
+    """Whether the TV holds our CA as a credential; None when it cannot be read."""
+    try:
+        reply = coap.get(CRED)
+    except Exception:  # noqa: BLE001 - a diagnostic read must never fail onboarding
+        return None
+    creds = reply.get("creds") if isinstance(reply, dict) else None
+    if not isinstance(creds, list):
+        return None
+    for cred in creds:
+        data = (
+            (cred.get("optionaldata") or {}).get("data")
+            if isinstance(cred, dict)
+            else None
+        )
+        if data == ca_der:
+            return True
+    _LOGGER.debug("onboard: TV credentials hold %d entries, none is our CA", len(creds))
+    return False
+
+
+def _install_trust_ca(
+    coap: _SecureCoap, obt_uuid: str, device_uuid: str, ca_der: bytes
+) -> None:
+    """Install our CA, read it back, and retry under the OCF 1.x name if it is missing.
+
+    Issue #34: a 2019 TV answered the cloud handshake with unknown_ca although
+    the write went out, so the reply code is logged and the result checked.
+    """
+    for name in _TRUST_CA_NAMES:
+        code = coap.post(
             CRED,
             {
                 "creds": [
                     {
                         "credtype": 8,
                         "subjectuuid": device_uuid,
-                        "credusage": "trust_ca",
+                        "credusage": name,
                         "optionaldata": {
                             "encoding": "oic.sec.encoding.der",
                             "data": ca_der,
@@ -588,10 +628,10 @@ def _provision_cloud(  # noqa: PLR0913, PLR0917
                 "rowneruuid": obt_uuid,
             },
         )
-        _add_cloud_ace(coap, obt_uuid, cloud_uuid)
-        _point_cloud(coap, cis, access_token)
-    finally:
-        session.close()
+        stored = _trust_ca_stored(coap, ca_der)
+        _LOGGER.info("onboard: trust CA as %r -> %s, stored: %s", name, code, stored)
+        if stored is not False:
+            return
 
 
 def _add_cloud_ace(coap: _SecureCoap, obt_uuid: str, cloud_uuid: str) -> None:
