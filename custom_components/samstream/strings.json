@@ -258,12 +258,14 @@
           "language": "Language",
           "theme": "Theme",
           "resume_playback": "Resume playback afterwards",
-          "auto_update": "Install TV app updates automatically"
+          "auto_update": "Install TV app updates automatically",
+          "input_names": "Read the TV's input names automatically"
         },
         "data_description": {
           "language": "Automatic follows the TV's own language.",
           "theme": "Colors of the home screen; video always plays on black.",
           "auto_update": "When Home Assistant has a newer Samstream TV app (after an integration update), install it by itself the next time the TV is on and Samstream is not on screen.",
+          "input_names": "Turn off if the TV keeps asking you to allow Samstream. The Sources button still reads them.",
           "resume_playback": "When Samstream goes back to the app it interrupted, press Play so it continues. Home Assistant cannot see whether you had paused it with the TV's own remote; turn this off if that leaves apps playing that you had paused. Pauses made through Home Assistant are always kept.",
           "frame_power": "The Frame's Power key switches to Art Mode. Choose Fully off to make 'turn off' (and the camera's return) switch it off completely, like a long press on its remote."
         }
@@ -711,6 +713,16 @@
     }
   },
   "services": {
+    "export_app": {
+      "name": "Download Samstream app",
+      "description": "Offers the TV app as an unsigned .wgt with this TV's settings, for installing with another tool (TV-Store, Apps2Samsung). The link appears in Notifications and works for one hour. Admins only.",
+      "fields": {
+        "legacy": {
+          "name": "TV from 2016 or earlier",
+          "description": "Use the build for Tizen 2 TVs."
+        }
+      }
+    },
     "launch_app": {
       "name": "Launch app",
       "description": "Opens an app on the TV, or brings it to the front.",
@@ -738,6 +750,16 @@
         "path": {
           "name": "Package path",
           "description": "Optional. A .wgt in a directory listed under allowlist_external_dirs in configuration.yaml. Leave empty to install the Samstream app bundled with the integration, signed with Home Assistant's certificates."
+        }
+      }
+    },
+    "export_app": {
+      "name": "Download Samstream app",
+      "description": "Offers the TV app as an unsigned .wgt with this TV's settings, for installing with another tool (TV-Store, Apps2Samsung). The link appears in Notifications and works for one hour. Admins only.",
+      "fields": {
+        "legacy": {
+          "name": "TV from 2016 or earlier",
+          "description": "Use the build for Tizen 2 TVs."
         }
       }
     },

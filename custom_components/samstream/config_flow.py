@@ -92,6 +92,7 @@ from .const import (
     CONF_EXTRA_APPS,
     CONF_FRAME_POWER,
     CONF_HDMI_NO_SPACE,
+    CONF_INPUT_NAMES,
     CONF_IP_CONTROL,
     CONF_IP_CONTROL_PORT,
     CONF_IP_CONTROL_TOKEN,
@@ -1248,6 +1249,9 @@ class SamstreamOptionsFlow(_LocalControlSteps, _IpControlSteps, OptionsFlow):
                     ): bool,
                     vol.Required(
                         CONF_AUTO_UPDATE, default=options.get(CONF_AUTO_UPDATE, True)
+                    ): bool,
+                    vol.Required(
+                        CONF_INPUT_NAMES, default=options.get(CONF_INPUT_NAMES, True)
                     ): bool,
                 }
             ),

@@ -824,6 +824,11 @@ class _Session:
             self._on_account(request, path, body)
             return
         if self.device is None:
+            if any(d.host == self.peer for d in self._cloud.devices.values()):
+                # A TV we know sometimes asks before signing in again (#37).
+                # A 4.01 makes it forget its cloud, so close without a reply.
+                self.close(f"{path} asked before sign-in (no reply sent)")
+                return
             self._reply(request, UNAUTHORIZED)
             return
         # What the TV asks of its cloud (never the account paths: tokens).

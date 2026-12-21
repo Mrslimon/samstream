@@ -54,6 +54,7 @@ async def test_options_step_defaults_and_save(
         CONF_THEME: "light",
         "resume_playback": True,
         "auto_update": True,
+        "input_names": True,
     }
 
     result = await hass.config_entries.options.async_configure(

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import ipaddress
+import logging
 import ssl
 import tempfile
 import uuid
@@ -23,6 +24,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 _CA_NAME = "Samstream Local Cloud CA"
 _VALID = dt.timedelta(days=3650)
+_LOGGER = logging.getLogger(__name__)
 _PEM = serialization.Encoding.PEM
 
 
@@ -145,6 +147,30 @@ def issue_server_certificate(identity: CloudIdentity, host: str) -> tuple[bytes,
     return cert.public_bytes(_PEM) + identity.ca_cert_pem, _key_pem(key)
 
 
+class _LoggedHandshake(ssl.SSLObject):
+    """Say why a TV broke off the TLS handshake.
+
+    asyncio reports that only in debug mode, so a TV that rejects our
+    certificate looked like a TV that never connected (#34).
+    """
+
+    _seen: set[str] = set()  # noqa: RUF012 - one warning per reason
+
+    def do_handshake(self) -> None:
+        try:
+            super().do_handshake()
+        except ssl.SSLWantReadError, ssl.SSLWantWriteError:
+            raise
+        except ssl.SSLError as err:
+            reason = err.reason or str(err)
+            level = logging.DEBUG if reason in self._seen else logging.WARNING
+            self._seen.add(reason)
+            _LOGGER.log(
+                level, "OCF cloud: a TLS connection failed to start: %s", reason
+            )
+            raise
+
+
 def server_ssl_context(chain_pem: bytes, key_pem: bytes) -> ssl.SSLContext:
     """Build a TLS 1.2+ server context for the cloud port. Blocking (file I/O).
 
@@ -153,6 +179,7 @@ def server_ssl_context(chain_pem: bytes, key_pem: bytes) -> ssl.SSLContext:
     """
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.sslobject_class = _LoggedHandshake
     with tempfile.TemporaryDirectory(prefix="samstream-ocf-") as folder:
         cert_path = Path(folder) / "cloud.crt"
         key_path = Path(folder) / "cloud.key"

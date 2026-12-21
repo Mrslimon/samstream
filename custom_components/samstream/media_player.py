@@ -42,7 +42,11 @@ from homeassistant.components.media_player.const import (
 )
 from homeassistant.const import CONF_HOST, CONF_MAC
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, ServiceResponse, callback
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+)
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_call_later
@@ -79,6 +83,7 @@ from .const import (
 )
 from .coordinator import SamstreamCoordinator
 from .entity import SamstreamEntity
+from .export_app import async_offer_export
 from .installer import (
     async_install_package,
     async_start_notifier,
@@ -112,7 +117,7 @@ from .tv_session import (
     signal_ended,
     signal_playing,
 )
-from .tv_settings import ensure_tv_secret
+from .tv_settings import ensure_tv_secret, package_settings
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -211,8 +216,9 @@ OWN_KEY_SECONDS = 3
 
 # The app the TV names (local control) while its Home screen is up.
 
-# Sound output types (local control) where the TV volume does not apply (#5, #44).
-EXTERNAL_OUTPUT_TYPES = frozenset({"OPTICAL", "HDMI", "ARC", "EARC"})
+# Sound output types (local control) where the TV volume does not apply (#5, #44,
+# and QSYM: Q-Symphony with a soundbar, #48).
+EXTERNAL_OUTPUT_TYPES = frozenset({"OPTICAL", "HDMI", "ARC", "EARC", "QSYM"})
 FEATURES = (
     MediaPlayerEntityFeature.TURN_ON
     | MediaPlayerEntityFeature.TURN_OFF
@@ -414,7 +420,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
 
     @property
     def _optical_output(self) -> bool:
-        """The sound leaves on an optical cable or an HDMI ARC/eARC receiver.
+        """The sound leaves on optical, HDMI ARC/eARC or Q-Symphony.
 
         The TV does not learn the external device's volume (optical reports 0,
         eARC keeps the TV speaker's value, #44), so only volume up, down and
@@ -1968,6 +1974,22 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         )
         log: list[JsonValueType] = list(result.lines)
         return {"app_id": result.app_id, "log": log}
+
+    async def async_export_app(self, *, legacy: bool = False) -> ServiceResponse:
+        """Offer the TV app as an unsigned download (the `export_app` action)."""
+        user_id = self._context.user_id if self._context else None
+        if user_id:
+            user = await self.hass.auth.async_get_user(user_id)
+            if user is None or not user.is_admin:
+                raise Unauthorized(context=self._context)
+        entry = self.coordinator.config_entry
+        url = async_offer_export(
+            self.hass,
+            package_settings(self.hass, entry),
+            entry.title,
+            legacy=legacy,
+        )
+        return {"url": url}
 
     async def async_uninstall_app(self) -> ServiceResponse:
         """Remove both Samstream apps from the TV (the `uninstall_app` action)."""

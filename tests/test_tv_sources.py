@@ -3,7 +3,7 @@
 from unittest.mock import MagicMock
 
 import pytest
-from aiosamstream import SamstreamError, TvSource
+from aiosamstream import SamstreamError, SamstreamTimeoutError, TvSource
 from homeassistant.components.media_player import ATTR_INPUT_SOURCE
 from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant
@@ -93,3 +93,24 @@ async def test_scroll_turns_the_wheel(hass: HomeAssistant, mock_tv: MagicMock) -
     )
     mock_tv.scroll.assert_awaited_once_with("down", 3)
     mock_tv.move_pointer.assert_not_called()
+
+
+async def test_no_answer_is_remembered_across_restarts(
+    hass: HomeAssistant, mock_entry: object, mock_tv: MagicMock
+) -> None:
+    """Each unanswered read can leave an Allow prompt on the TV (#45)."""
+    mock_tv.read_sources.side_effect = SamstreamTimeoutError("never ready")
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    for _ in range(SOURCES_MAX_FAILURES + 2):
+        assert await hass.config_entries.async_reload(mock_entry.entry_id)
+        await hass.async_block_till_done()
+    assert mock_tv.read_sources.await_count == SOURCES_MAX_FAILURES
+
+
+async def test_input_names_can_be_left_alone(
+    hass: HomeAssistant, mock_entry: object, mock_tv: MagicMock
+) -> None:
+    hass.config_entries.async_update_entry(mock_entry, options={"input_names": False})
+    await _setup(hass, mock_entry, mock_tv, (PC,))
+    mock_tv.read_sources.assert_not_called()

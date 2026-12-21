@@ -63,6 +63,7 @@ from .const import (
 )
 from .coordinator import SamstreamCoordinator
 from .diagnose import DEFAULT_SECONDS, MAX_SECONDS, async_diagnose_camera
+from .export_app import SamstreamExportView
 from .frontend import async_setup_frontend
 from .installer import async_bundled_version
 from .notifier import notification_icon, notification_image
@@ -129,6 +130,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.http.register_view(SamstreamMjpegView())
     hass.http.register_view(SamstreamTvSessionView())
     hass.http.register_view(SamstreamOnboardToolView())
+    hass.http.register_view(SamstreamExportView())
     hass.http.register_view(SamstreamArtThumbnailView())
     hass.http.register_view(SamstreamArtUploadView())
 
@@ -379,6 +381,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         entity_domain=MEDIA_PLAYER_DOMAIN,
         schema={vol.Optional(ATTR_PATH): cv.string},
         func="async_install_app",
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        "export_app",
+        entity_domain=MEDIA_PLAYER_DOMAIN,
+        schema={vol.Optional("legacy", default=False): cv.boolean},
+        func="async_export_app",
         supports_response=SupportsResponse.OPTIONAL,
     )
     service.async_register_platform_entity_service(

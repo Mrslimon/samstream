@@ -2,6 +2,16 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b16 (2026-12-21, beta)
+
+### 📦 Install with your own tool, and fewer prompts
+
+- **New:** `samstream.export_app` gives you the TV app as an unsigned .wgt with your TV's settings, to install with another tool (#47, #14).
+- **Fixed:** With a Q-Symphony soundbar the volume slider is hidden instead of failing (#48).
+- **Fixed:** A TV that never answers the input-names read is no longer asked again after every restart, and you can turn that read off under **Configure** (#45).
+- **Fixed:** A TV Home Assistant already knows is not told "unauthorized" when it asks something before signing in again (#37).
+- **New:** The log says why a TV broke off the local-control TLS connection (#34).
+
 ## 0.5.1b15 (2026-12-18, beta)
 
 ### 🖼️ Gentler on a 2020 or 2021 Frame

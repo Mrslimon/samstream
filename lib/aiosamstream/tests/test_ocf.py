@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import socket
 import ssl
 from collections.abc import AsyncIterator
 from typing import Any
@@ -338,6 +339,37 @@ async def test_requests_before_sign_in_are_refused(
     reply = await tv.call("/oic/rd", {"links": []})
     assert reply.code == UNAUTHORIZED
     await tv.close()
+
+
+async def test_known_tv_asking_before_sign_in_gets_no_reply(
+    ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
+) -> None:
+    server, device, _ = ocf_cloud
+    assert server.port
+    device.host = "127.0.0.1"  # it signed in from here before
+    tv = FakeTV(server.port)
+    await tv.connect()
+    call = asyncio.ensure_future(tv.call("/oic/rd", {"links": []}))
+    await asyncio.wait_for(tv.closed.wait(), 5)
+    assert not call.done() or call.exception() is not None
+    call.cancel()
+
+
+async def test_rejected_certificate_is_logged(
+    ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    server, _, _ = ocf_cloud
+    assert server.port
+    strict = ssl.create_default_context()  # does not trust our CA
+
+    def connect() -> None:  # a blocking client sends its TLS alert before closing
+        with socket.create_connection(("127.0.0.1", server.port), 5) as raw:
+            strict.wrap_socket(raw, server_hostname="127.0.0.1")
+
+    with pytest.raises(ssl.SSLError):
+        await asyncio.to_thread(connect)
+    await _until(lambda: "failed to start" in caplog.text)
 
 
 async def test_request_without_tv_times_out(

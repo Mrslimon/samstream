@@ -1288,6 +1288,7 @@ async def test_helper_download(
     [
         ("optical", "OPTICAL", True),
         ("optical", "HDMI", True),  # an eARC receiver (#44)
+        ("optical", "QSYM", True),  # a Q-Symphony soundbar (#48)
         ("internal", "OPTICAL", False),
     ],
 )

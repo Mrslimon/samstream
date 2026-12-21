@@ -20,6 +20,7 @@ from aiosamstream import (
     SamstreamAuthError,
     SamstreamConnectionError,
     SamstreamError,
+    SamstreamTimeoutError,
     SamsungTV,
     TvSetting,
     TvSource,
@@ -37,6 +38,7 @@ from homeassistant.util import dt as dt_util
 from .conflicts import entry_is_sleepy_frame
 from .const import (
     APP_SCAN_INTERVAL,
+    CONF_INPUT_NAMES,
     CONF_IP_CONTROL,
     CONF_IP_CONTROL_PORT,
     CONF_IP_CONTROL_TOKEN,
@@ -44,6 +46,7 @@ from .const import (
     CONF_OCF_PROFILE,
     CONF_OCF_SLEEP,
     CONF_SCAN_INTERVAL,
+    CONF_SOURCES_UNANSWERED,
     CONF_TV_SECRET,
     CONF_WOL_TARGET,
     DOMAIN,
@@ -245,6 +248,13 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         """Read the TV's input names when it comes on, or if none were read yet."""
         if not state.is_on or self._reading_sources:
             return
+        entry = self.config_entry
+        # Each unanswered read can leave an Allow prompt on the TV (#45), and a
+        # restart must not start asking again. The Sources button still asks.
+        if not entry.options.get(CONF_INPUT_NAMES, True) or (
+            entry.data.get(CONF_SOURCES_UNANSWERED, 0) >= SOURCES_MAX_FAILURES
+        ):
+            return
         now = time.monotonic()
         came_on = previous is None or not previous.is_on
         # A TV that never answers is not asked again for five minutes, and not
@@ -269,13 +279,25 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             self.sources = await self.tv.read_sources()
         except SamstreamError as err:
             self._sources_failures += 1
+            if isinstance(err, SamstreamTimeoutError):
+                unanswered = self.config_entry.data.get(CONF_SOURCES_UNANSWERED, 0)
+                self._async_save_unanswered(unanswered + 1)
             _LOGGER.debug("No input names from %s: %s", self.config_entry.title, err)
         else:
             self._sources_failures = 0
+            self._async_save_unanswered(0)
             self.async_update_listeners()
         finally:
             self._reading_sources = False
         return self.sources
+
+    @callback
+    def _async_save_unanswered(self, count: int) -> None:
+        entry = self.config_entry
+        if entry.data.get(CONF_SOURCES_UNANSWERED, 0) != count:
+            self.hass.config_entries.async_update_entry(
+                entry, data={**entry.data, CONF_SOURCES_UNANSWERED: count}
+            )
 
     def note_contact(
         self, event: str, detail: str | None = None, started: float | None = None

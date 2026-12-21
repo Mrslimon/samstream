@@ -68,7 +68,7 @@ Samsung's TVs set some hard limits. Samstream works around what it can; these re
 - **The corner camera is pictures, not video.** The TV's video decoder belongs to the app
   underneath, so the box shows about 8 pictures a second without sound, and the remote cannot
   close it. The text sits at its top or bottom (*Middle* counts as bottom).
-- **No exact volume over an optical soundbar.** The cable carries sound one way and the TV
+- **No exact volume over an optical, ARC/eARC or Q-Symphony soundbar.** The cable carries sound one way and the TV
   reports volume 0, so with local control the volume slider is hidden while the output is
   optical; volume up and down remain. Whether they move the soundbar depends on your setup.
 - **Playing or paused is known only on some TVs.** It comes from the video decoder and the
@@ -87,6 +87,8 @@ Samsung's TVs set some hard limits. Samstream works around what it can; these re
 - **Camera sound plays full screen only**, sent to the TV as AAC; a corner camera is silent.
   Switch it off under **Configure → Cameras → Camera sound**. Video is H.264, or H.265
   where the TV supports it; MJPEG cameras are not supported.
+- **A 2019 (Tizen 5) TV may refuse local control.** One RU7100 stores our certificate and still
+  rejects the connection; the Home Assistant log then says `TLS connection failed to start`.
 - **Local control depends on the TV's SmartThings service**, which some very old models lack
   or disable; those TVs work with everything except the local-control entities and the
   push-based updates.

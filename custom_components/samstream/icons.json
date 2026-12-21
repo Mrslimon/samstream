@@ -91,6 +91,9 @@
     "install_app": {
       "service": "mdi:package-down"
     },
+    "export_app": {
+      "service": "mdi:download"
+    },
     "play_stream": {
       "service": "mdi:cctv"
     },

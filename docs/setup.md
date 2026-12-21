@@ -18,6 +18,16 @@ into `config/custom_components/`, then do steps 2 and 3.
 > **Already have the built-in *Samsung Smart TV* integration for this TV?** Disable it. Samstream
 > replaces it, and it is the usual cause of repeated "Allow?" popups on the TV.
 
+### Installing the TV app with another tool
+
+If your TV's Developer Mode host is `127.0.0.1` (TV-Store), Home Assistant cannot reach it to
+install. Run **Developer tools → Actions → `samstream.export_app`** for the TV (admins only). A
+notification gives a download link for `Samstream.wgt`, unsigned and with this TV's settings.
+If Home Assistant installed Samstream on the TV before, delete it there first: the TV refuses
+a copy signed by someone else. Sign and install it with your tool, and repeat after an update that changes the TV app. It holds
+the TV's Samstream secret, so do not share it. Native notifications and the corner camera need a
+second app that only Home Assistant installs, so they are not part of this download.
+
 ## Supported devices
 
 - **Works on Tizen 9 first, and on older TVs too.** The main test TVs are a 2023 QN800C and a 2024

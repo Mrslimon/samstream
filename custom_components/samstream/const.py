@@ -29,6 +29,9 @@ CONF_LANGUAGE: Final = "language"
 CONF_THEME: Final = "theme"
 # Install newer bundled TV apps by themselves (when the TV is on and idle).
 CONF_AUTO_UPDATE: Final = "auto_update"
+CONF_INPUT_NAMES: Final = "input_names"  # read the TV's input names by itself
+# How often the TV never answered that read (entry data, so restarts keep it).
+CONF_SOURCES_UNANSWERED: Final = "sources_unanswered"
 # Press Play on the app Samstream interrupted when going back to it.
 CONF_RESUME: Final = "resume_playback"
 # The Frame: what turning it off does ("art": Art Mode, "off": fully off).
