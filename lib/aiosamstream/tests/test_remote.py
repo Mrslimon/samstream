@@ -200,6 +200,22 @@ async def test_power_on_from_standby_presses_power(remote: type[FakeRemote]) -> 
     assert len(remote.sent) == 2
 
 
+async def test_power_on_when_the_tv_reports_no_mac(remote: type[FakeRemote]) -> None:
+    # The MAC from the config entry still wakes a TV that reports "none" (#50).
+    payload = {"device": {"PowerState": "standby", "wifiMac": "none"}}
+    with (
+        patch(
+            "aiosamstream.tv.SamsungTVAsyncRest.rest_device_info",
+            AsyncMock(return_value=payload),
+        ),
+        patch("aiosamstream.tv.send_magic_packet", AsyncMock()) as wol,
+    ):
+        await tv().power_on("aa:bb:cc:00:11:22")
+
+    assert remote.sent[0][0].params["DataOfCmd"] == "KEY_POWER"
+    wol.assert_awaited_once_with("aa:bb:cc:00:11:22", target="255.255.255.255")
+
+
 async def test_wake_on_lan_only(remote: type[FakeRemote]) -> None:
     with patch("aiosamstream.tv.send_magic_packet", AsyncMock()) as wol:
         await tv().wake_on_lan("aa:bb:cc:00:11:22", "192.168.1.255")
