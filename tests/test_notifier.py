@@ -307,6 +307,15 @@ def test_notifier_accepts_what_home_assistant_sends() -> None:
             {"json": {"line": "sdp_dv", "state": "paused", "rate": 24}},
             Playback("sdp_dv", "paused", 24),
         ),
+        # Q60T (Tizen 5.5), sampled during Prime Video playback.
+        (
+            {"json": {"line": "sdp_dvde", "state": "playing", "rate": 75}},
+            Playback("sdp_dvde", "playing", 75),
+        ),
+        (
+            {"json": {"line": "sdp_dvde", "state": "paused", "rate": 24}},
+            Playback("sdp_dvde", "paused", 24),
+        ),
         # Still measuring: the line is marked, the state not yet known.
         (
             {"json": {"line": "sdp_ovde", "state": "", "rate": 0}},

@@ -12,7 +12,7 @@ namespace Notifier
     // /proc/interrupts. The idea and the sdp_dv figures are @Blacksuite's.
     //
     // The line has a different name on different TVs, so the first read (right
-    // after install) marks the one this TV has. With neither, the state stays
+    // after install) marks the one this TV has. Without a match, the state stays
     // unknown and nothing else runs.
     //   sdp_dv   (QE55Q64D): playing ~50/s, paused ~24/s, no video 0
     //   sdp_ovde (QN800C):   playing ~55-131/s by frame rate, paused 0, no
@@ -26,6 +26,8 @@ namespace Notifier
     //                        0, no video 0. No line tells paused from
     //                        no video, so an idle decoder reads as paused; the
     //                        Home screen still shows "on" (media_player.py).
+    //   sdp_dvde (QE55Q60T, 2020, Tizen 5.5): Prime Video ~75/s playing,
+    //                        23-25/s paused, 0 in the menu.
     internal sealed class Playback
     {
         private const string Tag = "SAMSTREAM_NOTI";
@@ -40,7 +42,7 @@ namespace Notifier
         private const long MfcPlaying = 10;
 
         // In order of preference.
-        private static readonly string[] Lines = { "sdp_dv", "sdp_ovde", "imvq-mfc-dec" };
+        private static readonly string[] Lines = { "sdp_dv", "sdp_ovde", "imvq-mfc-dec", "sdp_dvde" };
         private const string Display = "sdp_dp_sysi";
         private const string SecondDecoder = "sdp_mfc";
 
@@ -138,7 +140,7 @@ namespace Notifier
 
         private static string Classify(string line, long rate, long display)
         {
-            if (line == "sdp_dv")
+            if (line == "sdp_dv" || line == "sdp_dvde")
             {
                 return rate >= DvPlaying ? "playing" : rate >= DvPaused ? "paused" : "none";
             }

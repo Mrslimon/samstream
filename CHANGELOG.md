@@ -2,6 +2,10 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## Unreleased
+
+- **New:** The 2020 Samsung Q60T reports playing and paused through the `sdp_dvde` decoder line (verified with Prime Video on Tizen 5.5).
+
 ## 0.5.1b16 (2026-12-21, beta)
 
 ### 📦 Install with your own tool, and fewer prompts
