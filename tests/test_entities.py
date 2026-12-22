@@ -370,6 +370,19 @@ async def test_contact_log_is_bounded(
     assert coordinator.contact_log[-1]["event"] == "event 499"
 
 
+async def test_local_control_lines_do_not_push_other_events_out(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    coordinator = setup_entry.runtime_data.coordinator
+    coordinator.contact_log.clear()
+    coordinator.note_contact("notifier: stopped for standby")
+    for number in range(1000):
+        coordinator.note_contact("local control: connected", f"n{number}")
+    assert len(coordinator.contact_log) == 400
+    assert coordinator.contact_log[0]["event"] == "notifier: stopped for standby"
+    assert coordinator.contact_log[-1]["detail"] == "n999"
+
+
 async def test_polls_and_power_commands_are_logged(
     hass: HomeAssistant, setup_entry: MockConfigEntry, mock_tv: MagicMock
 ) -> None:

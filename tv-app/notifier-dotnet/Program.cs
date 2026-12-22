@@ -225,6 +225,25 @@ namespace Notifier
                 TryRespond(ctx, 200, _playback.Json());
                 return;
             }
+            if (path == "/quit")
+            {
+                // Home Assistant asks the notifier to stop when the TV goes to
+                // standby: nothing here needs to keep running while it sleeps.
+                if (ctx.Request.HttpMethod != "POST")
+                {
+                    TryRespond(ctx, 405, "method not allowed");
+                    return;
+                }
+                if (!Authorized(q["ts"], q["nonce"], q["sig"], "quit"))
+                {
+                    Log.Error(Tag, "UNAUTHORIZED");
+                    TryRespond(ctx, 401, "unauthorized");
+                    return;
+                }
+                TryRespond(ctx, 200, "{\"ok\":true}");
+                _actions.Enqueue(() => Exit());
+                return;
+            }
             if (path.StartsWith("/camera", StringComparison.Ordinal))
             {
                 HandleCamera(ctx, path);

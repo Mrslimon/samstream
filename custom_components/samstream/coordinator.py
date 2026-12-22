@@ -60,7 +60,12 @@ from .const import (
 )
 from .installer import async_list_apps, async_start_notifier
 from .logos import async_app_logos
-from .notifier import Playback, async_notifier_alive, async_playback
+from .notifier import (
+    Playback,
+    async_notifier_alive,
+    async_playback,
+    async_quit_notifier,
+)
 from .ocf import async_get_service as async_get_ocf_service
 
 if TYPE_CHECKING:
@@ -315,6 +320,13 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             if took is not None:
                 last["slowest_s"] = max(last.get("slowest_s") or 0, took)
             return
+        if len(self.contact_log) == self.contact_log.maxlen:
+            # Full: drop the oldest local control line before anything else, so a
+            # TV that re-dials all night cannot push polls and notifier events out.
+            for old in self.contact_log:
+                if old["event"].startswith("local control:"):
+                    self.contact_log.remove(old)
+                    break
         self.contact_log.append(
             {
                 "first": now,
@@ -354,7 +366,30 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self._async_note_sleep(off=True, info=info)
         if previous is not None and previous.is_on:
             await self.tv.close()
+            self._async_stop_notifier()
         return SamstreamState(is_on=False, info=info)
+
+    @callback
+    def _async_stop_notifier(self) -> None:
+        """Tell the notifier to quit as the TV goes to standby (it restarts on).
+
+        It keeps a timer, a listener and a decoder reader running, and a Frame
+        that sleeps all night should have nothing of ours awake (#12).
+        """
+        secret = self.config_entry.data.get(CONF_TV_SECRET)
+        if not secret:
+            return
+        self.config_entry.async_create_background_task(
+            self.hass, self._async_quit_notifier(str(secret)), f"{DOMAIN}_notifier_quit"
+        )
+
+    async def _async_quit_notifier(self, secret: str) -> None:
+        stopped = await async_quit_notifier(
+            self.hass, self.config_entry.data[CONF_HOST], secret
+        )
+        self.note_contact(
+            "notifier: stopped for standby" if stopped else "notifier: not stopped"
+        )
 
     async def _async_read_tv(self) -> SamstreamState:
         previous = self.data
@@ -573,7 +608,12 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         try:
             # A running one that cannot tell (an unknown TV model) is left alone.
             if not await async_notifier_alive(self.hass, entry.data[CONF_HOST]):
-                await async_start_notifier(self.hass, entry)
+                started = await async_start_notifier(self.hass, entry)
+                self.note_contact(
+                    "notifier: started over sdb"
+                    if started
+                    else "notifier: start failed"
+                )
         finally:
             self._notifier_next_try = (
                 time.monotonic() + self._notifier_wait.total_seconds()

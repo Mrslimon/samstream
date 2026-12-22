@@ -33,6 +33,7 @@ from custom_components.samstream.notifier import (
     async_notifier_alive,
     async_playback,
     async_post_native,
+    async_quit_notifier,
     async_show_camera,
     async_show_image,
     signed_camera_url,
@@ -156,6 +157,14 @@ def test_camera_url_signs_every_field() -> None:
 def test_camera_url_bounds_long_text() -> None:
     url = signed_camera_url(HOST, SECRET, {**VIEW, "message": "x" * 5000})
     assert len(url.query["message"]) == 300
+
+
+async def test_quit_request_is_a_signed_post(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.post(f"http://{HOST}:8181/quit", json={"ok": True})
+    assert await async_quit_notifier(hass, HOST, SECRET)
+    assert "sig=" in str(aioclient_mock.mock_calls[0][1])
 
 
 async def test_camera_requests_are_posts(

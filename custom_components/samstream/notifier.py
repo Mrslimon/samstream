@@ -227,6 +227,12 @@ async def _async_camera_post(hass: HomeAssistant, host: str, url: URL) -> bool:
         return False
 
 
+async def async_quit_notifier(hass: HomeAssistant, host: str, secret: str) -> bool:
+    """Ask the notifier to stop, e.g. while the TV is in standby."""
+    url = _signed_url(host, secret, "/quit", ["quit"], {})
+    return await _async_camera_post(hass, host, url)
+
+
 async def async_show_camera(
     hass: HomeAssistant, host: str, secret: str, view: dict[str, str]
 ) -> bool:
