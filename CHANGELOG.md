@@ -2,9 +2,17 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
-## Unreleased
+## 0.5.1b17 (2026-12-23, beta)
 
-- **Fixed:** A TV that reports its MAC address as `none`, such as a 2020 Q60T, no longer makes every update fail, and turning it on works again. The MAC saved in Home Assistant is used to wake it ([#50](https://github.com/Mrslimon/samstream/issues/50)).
+### 🛠️ Fixes from the latest reports
+
+- **Fixed:** A TV that reports its MAC address as `none`, such as a 2020 Q60T, no longer makes every update fail, and turning it on works again (#50, thanks @jaydeep-pipaliya).
+- **New:** The 2020 Q60T reports playing and paused (#46, thanks @PierfrancescoArdino).
+- **Changed:** The notification helper on the TV now quits when the TV goes to standby and starts again when it comes on (#12).
+- **Fixed:** When the TV refuses an exact volume, such as with a Bluetooth soundbar, the volume slider now presses volume up or down to get there (#52).
+- **Changed:** If a TV hangs up during the Developer Mode connection, Samstream now also tries a second way of saying hello. Not yet tested on a TV that needs it (#53).
+- **Changed:** The TV's answer to a sound output change is now in the debug log, to find out why some TVs ignore it (#48).
+- **Fixed:** A failed Samsung sign-in now writes the reason to the Home Assistant log (#49).
 
 ## 0.5.1b16 (2026-12-21, beta)
 

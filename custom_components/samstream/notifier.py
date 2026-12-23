@@ -288,7 +288,7 @@ async def async_notifier_alive(hass: HomeAssistant, host: str) -> bool:
 class Playback:
     """What the TV's video decoder shows."""
 
-    # The decoder interrupt line this TV has ("sdp_dv", "sdp_ovde").
+    # The decoder interrupt line reported by the TV (for example, "sdp_dvde").
     line: str
     # "playing", "paused" or "none"; None while the notifier is still measuring.
     state: str | None
