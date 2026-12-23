@@ -300,7 +300,10 @@ async def test_a_tv_that_cannot_take_the_button_gets_the_full_screen(
 
 @pytest.mark.parametrize("newer", [False, True])
 async def test_button_close_leaves_that_camera_only(
-    hass: HomeAssistant, setup_entry: MockConfigEntry, tv: Any, newer: bool  # noqa: FBT001
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    tv: Any,
+    newer: bool,  # noqa: FBT001
 ) -> None:
     await play(hass, **BUTTON, button_close=True)
     stop = AsyncMock()
