@@ -39,6 +39,15 @@ These people sent code, documentation or a discovery that is now part of Samstre
 - [rouxton](https://github.com/rouxton) found why "Fully off" did nothing on recent Frame firmware and
   fixed it by repeating the Power press the way Home Assistant's own Samsung TV integration does
   ([#35](https://github.com/Mrslimon/samstream/issues/35), [#36](https://github.com/Mrslimon/samstream/pull/36)).
+- [wbaeck](https://github.com/wbaeck) made the camera play on 2017 TVs (Tizen 3.0), tested on a
+  2017 Frame ([#39](https://github.com/Mrslimon/samstream/issues/39), [#40](https://github.com/Mrslimon/samstream/pull/40)).
+- [fadizg](https://github.com/fadizg) measured and added playing or paused on the AU7100 series
+  ([#42](https://github.com/Mrslimon/samstream/pull/42)).
+- [PierfrancescoArdino](https://github.com/PierfrancescoArdino) reported the Q60T's missing MAC
+  address ([#50](https://github.com/Mrslimon/samstream/issues/50)) and added playing or paused on it
+  ([#46](https://github.com/Mrslimon/samstream/pull/46)).
+- [jaydeep-pipaliya](https://github.com/jaydeep-pipaliya) fixed the failing updates on a TV that
+  reports its MAC address as `none` ([#51](https://github.com/Mrslimon/samstream/pull/51)).
 
 ### Thanks
 
@@ -66,6 +75,9 @@ These people shaped Samstream with ideas, careful reports and tests on their own
   ([#27](https://github.com/Mrslimon/samstream/issues/27)).
 - [sschlinke](https://github.com/sschlinke) reported the repeated authorization pop-ups with a clear
   guess at the cause, and tested the fix ([#33](https://github.com/Mrslimon/samstream/issues/33)).
+- [reitermarkus](https://github.com/reitermarkus) reported the volume slider problems with
+  soundbars and suggested stepping with the volume keys
+  ([#5](https://github.com/Mrslimon/samstream/issues/5), [#52](https://github.com/Mrslimon/samstream/issues/52)).
 
 ## Issues closed
 
@@ -90,3 +102,4 @@ Thank you to everyone who reported something. These issues are closed, with what
 - [#28](https://github.com/Mrslimon/samstream/issues/28) by [liltof](https://github.com/liltof): The TV app's home screen flashed before a full screen camera. The screen now stays black until the picture arrives (0.4.7b5).
 - [#33](https://github.com/Mrslimon/samstream/issues/33) by [sschlinke](https://github.com/sschlinke): Repeated authorization pop-ups on the TV. Samstream now stops asking for the input names after 3 failures in a row (0.5.0).
 - [#14](https://github.com/Mrslimon/samstream/issues/14) by [JaronStrypsteen](https://github.com/JaronStrypsteen): adding Samstream to Apps2Samsung. Closed as not planned: the Developer Mode host field holds one address, so installing the TV app still needs it pointed at Home Assistant.
+- [#50](https://github.com/Mrslimon/samstream/issues/50) by [PierfrancescoArdino](https://github.com/PierfrancescoArdino): A 2020 Q60T reports its MAC address as `none`, which made every update fail. Fixed by [#51](https://github.com/Mrslimon/samstream/pull/51) (0.5.1b17).
