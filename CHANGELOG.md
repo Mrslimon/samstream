@@ -2,6 +2,14 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b20 (2026-12-23, beta)
+
+### 🔊 Exact volume on soundbars that ignore it
+
+No TV app reinstall needed if you already installed it from 0.5.1b19.
+
+- **Fixed:** Some Bluetooth soundbars accept an exact volume and then ignore it. Samstream now reads the volume back and uses the volume keys if it did not move (#52, thanks @reitermarkus).
+
 ## 0.5.1b19 (2026-12-23, beta)
 
 ### 🔘 Camera button on the corner box and HTTPS only, channel sensor fixed

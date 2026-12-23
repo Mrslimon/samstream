@@ -3,7 +3,7 @@
 import time
 from dataclasses import replace
 from datetime import timedelta
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from aiosamstream import (
@@ -105,6 +105,7 @@ async def test_unknown_info_makes_diagnostics_unavailable(
 
 @pytest.mark.usefixtures("setup_entry")
 async def test_volume_through_upnp(hass: HomeAssistant, mock_tv: MagicMock) -> None:
+    mock_tv.rendering.get_volume.return_value = 55
     await hass.services.async_call(
         "media_player",
         "volume_set",
@@ -417,6 +418,7 @@ async def test_refused_volume_is_stepped_with_keys(
     presses: int,
 ) -> None:
     """A Bluetooth soundbar refuses SetVolume but follows the volume keys (#52)."""
+    mock_tv.rendering.set_volume.side_effect = SamstreamError("rejected")
     mock_tv.rendering.get_volume.side_effect = [start, 25]
     await hass.services.async_call(
         "media_player",
@@ -427,6 +429,39 @@ async def test_refused_volume_is_stepped_with_keys(
     if key:
         mock_tv.send_keys.assert_awaited_once_with(
             [key], repeats=presses, delay=VOLUME_KEY_DELAY
+        )
+    else:
+        mock_tv.send_keys.assert_not_awaited()
+    assert hass.states.get(TV).attributes["volume_level"] == 0.25
+
+
+@pytest.mark.parametrize(
+    ("readings", "presses"),
+    [
+        ([20, 20, 25], 5),  # accepted and ignored
+        ([20, 25], 0),  # reported late
+        ([SamstreamError("no answer")], 0),  # read-back failed
+    ],
+)
+@pytest.mark.usefixtures("setup_entry")
+async def test_accepted_volume_is_read_back(
+    hass: HomeAssistant,
+    mock_tv: MagicMock,
+    readings: list[int | Exception],
+    presses: int,
+) -> None:
+    """A soundbar can accept SetVolume and ignore it (#52)."""
+    mock_tv.rendering.get_volume.side_effect = readings
+    with patch("custom_components.samstream.media_player.VOLUME_SETTLE", 0):
+        await hass.services.async_call(
+            "media_player",
+            "volume_set",
+            {ATTR_ENTITY_ID: TV, ATTR_MEDIA_VOLUME_LEVEL: 0.25},
+            blocking=True,
+        )
+    if presses:
+        mock_tv.send_keys.assert_awaited_once_with(
+            ["KEY_VOLUP"], repeats=presses, delay=VOLUME_KEY_DELAY
         )
     else:
         mock_tv.send_keys.assert_not_awaited()

@@ -231,6 +231,7 @@ OWN_KEY_SECONDS = 3
 EXTERNAL_OUTPUT_TYPES = frozenset({"OPTICAL", "HDMI", "ARC", "EARC", "QSYM"})
 # Between volume key presses when stepping to a level the TV refuses to set.
 VOLUME_KEY_DELAY = 0.2
+VOLUME_SETTLE = 0.5
 FEATURES = (
     MediaPlayerEntityFeature.TURN_ON
     | MediaPlayerEntityFeature.TURN_OFF
@@ -576,21 +577,37 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         """Set the volume and return it.
 
         Some outputs, such as a Bluetooth soundbar, report a volume but refuse
-        SetVolume (#52): then step there with the volume keys.
+        SetVolume, or accept it and ignore it (#52): then step there with the
+        volume keys.
         """
         rendering = self.coordinator.tv.rendering
-        await rendering.set_volume(level)
-
-        current_level = await rendering.get_volume()
-        if current_level != level:
-            await self.coordinator.tv.send_keys(
-                ["KEY_VOLUP" if level > current_level else "KEY_VOLDOWN"],
-                repeats=abs(level - current_level),
-                delay=VOLUME_KEY_DELAY,
-            )
-            return await rendering.get_volume()
-
-        return level
+        try:
+            await rendering.set_volume(level)
+        except SamstreamConnectionError:
+            raise
+        except SamstreamError as refused:
+            try:
+                current = await rendering.get_volume()
+            except SamstreamError:
+                raise refused from None
+        else:
+            try:
+                current = await rendering.get_volume()
+                if current != level:
+                    # Give a TV that is slow to report it a moment before
+                    # pressing keys, which would overshoot.
+                    await asyncio.sleep(VOLUME_SETTLE)
+                    current = await rendering.get_volume()
+            except SamstreamError:
+                return level
+        if level == current:
+            return level
+        await self.coordinator.tv.send_keys(
+            ["KEY_VOLUP" if level > current else "KEY_VOLDOWN"],
+            repeats=abs(level - current),
+            delay=VOLUME_KEY_DELAY,
+        )
+        return await rendering.get_volume()
 
     async def async_mute_volume(self, mute: bool) -> None:  # noqa: FBT001
         """Mute through UPnP (KEY_MUTE only toggles)."""
