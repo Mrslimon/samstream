@@ -137,6 +137,66 @@ Good to know:
   not been tried yet: reports are welcome. If nothing appears on your TV, set `corner: false`
   or turn the option off.
 
+### 🔘 A button on the camera: see who it is, then act
+
+Put a button over the camera. The viewer presses **OK**, confirms (with a PIN, if you set one),
+and Home Assistant fires the `samstream_action` event. Your own automation decides what happens.
+
+```yaml
+automation:
+  - alias: "Doorbell on the TV, with an unlock button"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.front_door_doorbell
+        to: "on"
+    actions:
+      - action: samstream.play_stream
+        target:
+          entity_id: media_player.living_room_tv
+        data:
+          camera: camera.front_door
+          duration: 60
+          button: "Unlock door"
+          button_action: unlock_front_door
+          button_confirm: "Unlock the front door?"
+          button_pin: !secret tv_door_pin   # 4 to 8 digits, in quotes in secrets.yaml
+
+  - alias: "Unlock when confirmed on the TV"
+    triggers:
+      - trigger: event
+        event_type: samstream_action
+        event_data:
+          action: unlock_front_door
+          entity_id: media_player.living_room_tv
+          camera: camera.front_door
+    actions:
+      - action: lock.unlock
+        target:
+          entity_id: lock.front_door
+```
+
+A button always uses the full screen, and needs the Samstream TV app installed again after
+updating.
+
+**How it is protected**
+
+- The TV cannot choose what runs. It can only return the one-time key of the button Home
+  Assistant put on screen.
+- A button works once. It ends after 2 minutes at most (sooner with a short `duration`), when
+  the camera is closed, or when another camera or message replaces it.
+- Home Assistant takes a press only from that TV's address.
+- The PIN is checked in Home Assistant and never sent to the TV. Five wrong tries lock that
+  TV's buttons for 10 minutes.
+
+**What it does not protect against**
+
+- **Use a PIN for anything that opens your home.** Without one, anyone holding the remote can
+  press the button.
+- The TV talks to Home Assistant over plain HTTP on your network. Someone who already controls
+  your network or your TV could read the key or the PIN.
+- Anyone who may run actions in your Home Assistant can show a button. Keep `entity_id` and
+  `camera` in the event trigger, as above, and do not reuse an `action` name between doors.
+
 ### 🚨 Full-screen messages you can rewrite while they are showing
 
 Info, warning, alert or success cards, with a chime or text-to-speech. Change the text as often

@@ -710,6 +710,9 @@
     },
     "input_not_connected": {
       "message": "Nothing is switched on at {source}, so the TV will not switch to it."
+    },
+    "button_incomplete": {
+      "message": "Give a button both its text and its action; the confirm message and PIN need a button."
     }
   },
   "services": {
@@ -750,16 +753,6 @@
         "path": {
           "name": "Package path",
           "description": "Optional. A .wgt in a directory listed under allowlist_external_dirs in configuration.yaml. Leave empty to install the Samstream app bundled with the integration, signed with Home Assistant's certificates."
-        }
-      }
-    },
-    "export_app": {
-      "name": "Download Samstream app",
-      "description": "Offers the TV app as an unsigned .wgt with this TV's settings, for installing with another tool (TV-Store, Apps2Samsung). The link appears in Notifications and works for one hour. Admins only.",
-      "fields": {
-        "legacy": {
-          "name": "TV from 2016 or earlier",
-          "description": "Use the build for Tizen 2 TVs."
         }
       }
     },
@@ -826,6 +819,22 @@
         "live_badge": {
           "name": "Show LIVE label",
           "description": "Turn off to hide the LIVE label, and keep the camera name and clock. On by default."
+        },
+        "button": {
+          "name": "Button on screen",
+          "description": "Adds a button to the full-screen camera. Pressing OK and confirming fires the samstream_action event for your automation. A camera with a button never opens in a corner."
+        },
+        "button_action": {
+          "name": "Button action",
+          "description": "The name your automation listens for, such as unlock_front_door. Letters, numbers, dot, dash and underscore. Required with a button."
+        },
+        "button_confirm": {
+          "name": "Confirm message",
+          "description": "The question asked before the button counts. Leave empty for \"Are you sure?\"."
+        },
+        "button_pin": {
+          "name": "PIN",
+          "description": "4 to 8 digits the viewer must enter. Checked in Home Assistant, never sent to the TV."
         }
       }
     },

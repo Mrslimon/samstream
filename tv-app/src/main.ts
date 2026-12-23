@@ -13,7 +13,7 @@ import { parseOpen, parsePayload, readLaunchPayload } from "./launch";
 import { resolveLanguage, strings } from "./i18n";
 import { parseMedia, parseNotice } from "./notice";
 import { startNotifier } from "./notifier";
-import { fetchSession, loadSettings, xhrFetch } from "./settings";
+import { fetchSession, loadSettings, pressButton, xhrFetch, xhrPost } from "./settings";
 import { isOneShotStream, parseStreams } from "./streams";
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -92,6 +92,7 @@ async function boot(): Promise<void> {
     sound: byId<HTMLAudioElement>("sound"),
     help: byId("help"),
     debug: byId("debug"),
+    action: byId("action"),
     video: byId<HTMLVideoElement>("mse-video"),
   };
 
@@ -181,6 +182,8 @@ async function boot(): Promise<void> {
           () => undefined,
         )
       : Promise.resolve();
+  app.onPress = (token, pin) =>
+    config ? pressButton(xhrPost, config, token, pin) : Promise.resolve("failed");
   app.onFirstFrame = () => {
     if (config && playSeq !== undefined) {
       fetchSession(xhrFetch, config, seq, { playing: playSeq }).catch(

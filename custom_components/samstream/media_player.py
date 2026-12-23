@@ -110,8 +110,10 @@ from .stream_relay import (
     revoke_corner_preview,
     tv_stream_url,
 )
+from .tv_buttons import BUTTON_MAX_SECONDS, ButtonSpec, button_spec, offer_button
 from .tv_session import (
     current_command,
+    drop_button,
     set_command,
     signal_closed,
     signal_ended,
@@ -885,7 +887,26 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 replace(self.coordinator.data, app_id=None, app_name=None)
             )
 
-    async def async_play_stream(  # noqa: PLR0913 - one argument per action field
+    def _arm_button(
+        self, spec: ButtonSpec | None, camera: str, duration: float | None
+    ) -> dict[str, Any]:
+        """Replace the camera button and return its part of the TV command."""
+        entry = self.coordinator.config_entry
+        drop_button(self.hass, entry.entry_id)
+        if spec is None:
+            return {}
+        seconds = BUTTON_MAX_SECONDS
+        if duration:
+            seconds = min(seconds, round(duration + FIRST_FRAME_WAIT_SECONDS))
+        event = {
+            "action": spec.action,
+            "entity_id": self.entity_id,
+            "device_id": self.registry_entry.device_id if self.registry_entry else None,
+            "camera": camera,
+        }
+        return {"button": offer_button(self.hass, entry, spec, seconds, event)}
+
+    async def async_play_stream(  # noqa: PLR0913, PLR0915 - one argument per action field
         self,
         *,
         camera: str,
@@ -903,6 +924,10 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         hud: bool = True,
         live_badge: bool = True,
         tv_corner: str | None = None,
+        button: str | None = None,
+        button_action: str | None = None,
+        button_confirm: str | None = None,
+        button_pin: str | None = None,
     ) -> None:
         """Show a camera on the TV (the `play_stream` action).
 
@@ -920,6 +945,9 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         end of `duration`, returns there. A second call while the camera shows
         keeps the original place to go back to.
         """
+        spec = button_spec(button, button_action, button_confirm, button_pin)
+        # The corner box takes no remote keys: a button needs the full screen.
+        corner = False if spec else corner
         started = time.monotonic()
         _LOGGER.debug("%s: play_stream of %s started", self.entity_id, camera)
         with self._timed("camera stream source"):
@@ -1040,6 +1068,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 self.hass, entry, source, input_options, camera
             )
         stream_url = tv_stream_url(self.hass, entry, name)
+        offered = self._arm_button(spec, camera, duration)
         await self._async_take_over(
             {
                 "action": "play",
@@ -1054,6 +1083,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 },
                 "message": message or "",
                 **text,
+                **offered,
             },
             duration=duration,
             return_to_previous=return_to_previous,

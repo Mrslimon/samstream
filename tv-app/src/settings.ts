@@ -6,6 +6,7 @@
  * unreachable it uses the last answer it got, then the package's copy.
  */
 
+import type { PressResult } from "./action";
 import { parseCameraList, type CameraStream } from "./streams";
 
 export type LanguageSetting = "auto" | "ar" | "en";
@@ -127,6 +128,27 @@ export async function fetchSession(
   };
 }
 
+export type Post = (url: string, body: string, timeoutMs: number) => Promise<string>;
+
+/** Tell HA the camera button was confirmed (tv_buttons.py). */
+export async function pressButton(
+  post: Post,
+  config: PackageConfig,
+  token: string,
+  pin: string,
+): Promise<PressResult> {
+  const url = sessionUrl(config, 0).replace(/\/session\?since=0$/, "/press");
+  try {
+    const answer = JSON.parse(
+      await post(url, JSON.stringify({ token, pin }), HA_TIMEOUT_MS),
+    ) as { result?: unknown };
+    const known: readonly PressResult[] = ["ok", "wrong_pin", "locked", "expired"];
+    return known.find((result) => result === answer.result) ?? "failed";
+  } catch {
+    return "failed";
+  }
+}
+
 export async function loadSettings(
   fetchText: Fetch,
   store: SettingsStore | undefined,
@@ -152,6 +174,22 @@ export async function loadSettings(
   }
   return { settings: base, config, source: config ? "package" : "default" };
 }
+
+/** A plain-text POST: no CORS preflight from the app's file:// page. */
+export const xhrPost: Post = (url, body, timeoutMs) =>
+  new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", url);
+    request.setRequestHeader("Content-Type", "text/plain;charset=UTF-8");
+    request.timeout = timeoutMs;
+    request.onload = () =>
+      request.status === 200
+        ? resolve(request.responseText)
+        : reject(new Error(`HTTP ${request.status}`));
+    request.onerror = () => reject(new Error("network error"));
+    request.ontimeout = () => reject(new Error("timeout"));
+    request.send(body);
+  });
 
 /** XHR works for both package files (file://) and HA (http://) on Tizen. */
 export const xhrFetch: Fetch = (url, timeoutMs) =>

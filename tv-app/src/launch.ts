@@ -23,6 +23,32 @@ export interface LaunchPayload {
   /** Where the message sits over the camera; bottom when not said. */
   textPosition?: TextPosition;
   textSize?: TextSize;
+  button?: CameraButton;
+}
+
+/** A button over the camera, confirmed on the TV and acted on by HA (action.ts). */
+export interface CameraButton {
+  label: string;
+  confirm: string;
+  pin: boolean;
+  token: string;
+  seconds: number;
+}
+
+function parseButton(raw: unknown): CameraButton | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { label, confirm, pin, token, seconds } = raw as Record<string, unknown>;
+  if (typeof label !== "string" || !label || typeof token !== "string" || !token) {
+    return undefined;
+  }
+  if (typeof seconds !== "number" || !(seconds > 0)) return undefined;
+  return {
+    label,
+    confirm: typeof confirm === "string" ? confirm : "",
+    pin: pin === true,
+    token,
+    seconds,
+  };
 }
 
 /** `{action:"open", youtube|url}`: open another app from inside Samstream. */
@@ -66,7 +92,8 @@ export function parsePayload(raw: unknown, haUrl?: string): LaunchPayload | unde
   if (typeof raw !== "object" || raw === null) {
     return undefined;
   }
-  const { stream, message, text_position, text_size, textPosition, textSize } = raw as {
+  const { stream, message, text_position, text_size, textPosition, textSize, button } = raw as {
+    button?: unknown;
     stream?: unknown;
     message?: unknown;
     text_position?: unknown;
@@ -92,6 +119,7 @@ export function parsePayload(raw: unknown, haUrl?: string): LaunchPayload | unde
   }
   const position = (text_position ?? textPosition) as TextPosition;
   const size = (text_size ?? textSize) as TextSize;
+  const offered = parseButton(button);
   return {
     stream: {
       label: typeof label === "string" ? label : "",
@@ -103,6 +131,7 @@ export function parsePayload(raw: unknown, haUrl?: string): LaunchPayload | unde
     message: typeof message === "string" ? message : "",
     ...(TEXT_POSITIONS.includes(position) ? { textPosition: position } : {}),
     ...(TEXT_SIZES.includes(size) ? { textSize: size } : {}),
+    ...(offered ? { button: offered } : {}),
   };
 }
 

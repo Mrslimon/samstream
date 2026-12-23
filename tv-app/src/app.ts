@@ -1,3 +1,4 @@
+import { CameraAction, type PressResult } from "./action";
 import { FIT_LABELS, loadFit, nextFit, saveFit } from "./fit";
 import { FocusRow } from "./focus";
 import { renderHelp } from "./help";
@@ -42,6 +43,7 @@ export interface AppElements {
   toast: HTMLElement;
   help: HTMLElement;
   debug: HTMLElement;
+  action: HTMLElement;
   video: HTMLVideoElement;
   notice: NoticeElements;
   media: MediaElements;
@@ -112,6 +114,9 @@ export class App {
   onClosing: (() => Promise<void>) | undefined;
   private readonly noticeScreen: NoticeScreen;
   private readonly mediaScreen: MediaScreen;
+  private readonly action: CameraAction;
+  /** Send the camera button's confirmation to Home Assistant. */
+  onPress: ((token: string, pin: string) => Promise<PressResult>) | undefined;
   // A notice or a media file on screen instead of home / camera.
   private screen: "notice" | "media" | undefined;
   // Text from Home Assistant shown over the video until the next stream.
@@ -196,6 +201,10 @@ export class App {
       onError: (message) => this.log(`media: ERROR ${message}`),
     });
     for (const player of this.players()) player.setFit(this.fit);
+    this.action = new CameraAction(el.action, this.text, {
+      press: (token, pin) => this.onPress?.(token, pin) ?? Promise.resolve("failed"),
+      toast: (text) => this.toast(text),
+    });
 
     this.renderHome(version);
     this.renderControlLabels();
@@ -215,9 +224,10 @@ export class App {
     ]) {
       globalThis.tizen?.tvinputdevice.registerKey(key);
     }
-    document.addEventListener("keydown", (event) => this.onKey(event.keyCode));
+    document.addEventListener("keydown", (event) => this.onKey(event.keyCode, event.repeat));
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
+        this.action.cancel();
         this.active?.stop();
         this.mediaScreen.pause();
       } else if (this.playing) this.play(this.current);
@@ -249,6 +259,7 @@ export class App {
       // Same camera already on screen: the text and the look change, no reload.
       this.applyLook(payload.stream);
       this.showMessage();
+      this.action.set(payload.button, payload.stream.url);
       return;
     }
     this.setLoading(true);
@@ -258,11 +269,14 @@ export class App {
     ];
     this.el.playButton.hidden = false;
     try {
-      localStorage.setItem(LAST_STREAM_KEY, JSON.stringify(payload));
+      // Never the button: its key is for this one time.
+      const kept = { ...payload, button: undefined };
+      localStorage.setItem(LAST_STREAM_KEY, JSON.stringify(kept));
     } catch {
       // Storage unavailable: just no "Play camera" after a restart.
     }
     this.play(0);
+    this.action.set(payload.button, payload.stream.url);
   }
 
   /** A full-screen message (`samstream.show_message`); same title only updates. */
@@ -333,7 +347,7 @@ export class App {
     if (close) close.textContent = this.text.close;
   }
 
-  private onKey(key: number): void {
+  private onKey(key: number, repeat = false): void {
     if (key === KEY_YELLOW) {
       this.el.debug.hidden = !this.el.debug.hidden;
       return;
@@ -347,7 +361,7 @@ export class App {
     } else if (this.screen === "media") {
       if (!this.mediaScreen.onKey(key) && key === KEY_BACK) this.back();
     } else if (this.playing) {
-      this.onPlayerKey(key);
+      if (!this.action.onKey(key, repeat)) this.onPlayerKey(key);
     } else if (key === KEY_BACK) {
       this.exit();
     } else if (!this.focusRow.move(key) && key === KEY_ENTER) {
@@ -436,6 +450,7 @@ export class App {
 
   /** Show a notice or media screen; the camera and home make way. */
   private enterScreen(screen: "notice" | "media"): void {
+    this.action.clear();
     this.active?.stop();
     this.active = undefined;
     this.playing = false;
@@ -465,6 +480,7 @@ export class App {
     this.playToken++;
     this.statNotes = 0;
     const stream = this.streams[this.current];
+    this.action.keepFor(stream.url);
     const player = stream.type === "mse" ? this.mse : this.native;
     this.active?.stop();
     this.leaveScreen();
@@ -530,6 +546,7 @@ export class App {
 
   private showHome(): void {
     this.setLoading(false);
+    this.action.clear();
     this.active?.stop();
     this.leaveScreen();
     this.active = undefined;

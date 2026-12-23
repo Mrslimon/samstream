@@ -710,6 +710,9 @@
     },
     "input_not_connected": {
       "message": "Nothing is switched on at {source}, so the TV will not switch to it."
+    },
+    "button_incomplete": {
+      "message": "Give a button both its text and its action; the confirm message and PIN need a button."
     }
   },
   "services": {
@@ -812,6 +815,22 @@
         "live_badge": {
           "name": "Show LIVE label",
           "description": "Turn off to hide the LIVE label, and keep the camera name and clock. On by default."
+        },
+        "button": {
+          "name": "Button on screen",
+          "description": "Adds a button to the full-screen camera. Pressing OK and confirming fires the samstream_action event for your automation. A camera with a button never opens in a corner."
+        },
+        "button_action": {
+          "name": "Button action",
+          "description": "The name your automation listens for, such as unlock_front_door. Letters, numbers, dot, dash and underscore. Required with a button."
+        },
+        "button_confirm": {
+          "name": "Confirm message",
+          "description": "The question asked before the button counts. Leave empty for \"Are you sure?\"."
+        },
+        "button_pin": {
+          "name": "PIN",
+          "description": "4 to 8 digits the viewer must enter. Checked in Home Assistant, never sent to the TV."
         }
       }
     },

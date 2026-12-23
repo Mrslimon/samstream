@@ -1106,3 +1106,102 @@ body.clean #cam-controls {
     transform: rotate(360deg);
   }
 }
+
+/* The camera button (action.ts): on the right edge, clear of the message at the
+   bottom and the D-pad; its question covers the middle of the picture. */
+#action {
+  position: absolute;
+  top: 190px;
+  right: var(--gutter);
+  z-index: 3;
+  color: #fff;
+}
+
+.action-button,
+.action-dialog {
+  background: rgba(10, 13, 18, 0.86);
+  box-shadow: var(--glass-float);
+}
+
+.action-button {
+  display: flex;
+  align-items: center;
+  padding: 18px 34px 18px 20px;
+  border-radius: 999px;
+  font-size: 34px;
+  font-weight: 600;
+}
+
+.action-ok {
+  margin-right: 18px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 26px;
+}
+
+.action-dialog {
+  width: 620px;
+  padding: 40px;
+  border-radius: 28px;
+  text-align: center;
+}
+
+.action-question {
+  margin-bottom: 30px;
+  font-size: 38px;
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+
+.action-choices {
+  display: flex;
+  justify-content: center;
+}
+
+.action-choice,
+.action-key {
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 32px;
+  font-weight: 600;
+}
+
+.action-choice {
+  margin: 0 12px;
+  padding: 18px 36px;
+}
+
+.action-pin {
+  min-height: 48px;
+  margin-bottom: 22px;
+  font-size: 32px;
+  letter-spacing: 0.1em;
+}
+
+.action-pad {
+  display: flex;
+  flex-wrap: wrap;
+  width: 384px;
+  margin: 0 auto;
+}
+
+.action-key {
+  width: 112px;
+  margin: 8px;
+  padding: 18px 0;
+}
+
+.action-choice.focused,
+.action-key.focused {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.action-note {
+  min-height: 40px;
+  margin-top: 16px;
+  font-size: 28px;
+}

@@ -2,6 +2,14 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b18 (2026-12-23, beta)
+
+### 🔘 A button on the camera
+
+After updating, press **Install Samstream app** once on each TV: the button needs TV app 0.17.6.
+
+- **New:** `play_stream` can put a button over the camera. The viewer presses OK, confirms (or enters a PIN), and Home Assistant fires the `samstream_action` event for your own automation, for example to unlock the door (#55). The setup and what it does and does not protect against are in [the guide](https://github.com/Mrslimon/samstream/blob/main/docs/features.md). Not yet tried on a real TV.
+
 ## 0.5.1b17 (2026-12-23, beta)
 
 ### 🛠️ Fixes from the latest reports

@@ -24,6 +24,14 @@ export interface Strings {
   camNext: string;
   camFit: string;
   loadingCamera: string;
+  actionSure: string;
+  actionCancel: string;
+  actionPin: string;
+  actionSent: string;
+  actionWrongPin: string;
+  actionLocked: string;
+  actionExpired: string;
+  actionFailed: string;
 }
 
 const STRINGS: Record<Language, Strings> = {
@@ -58,6 +66,14 @@ const STRINGS: Record<Language, Strings> = {
     camNext: "Next",
     camFit: "Fit",
     loadingCamera: "Loading camera",
+    actionSure: "Are you sure?",
+    actionCancel: "Cancel",
+    actionPin: "Enter the PIN, then ✓",
+    actionSent: "Sent to Home Assistant",
+    actionWrongPin: "Wrong PIN",
+    actionLocked: "Too many wrong PINs. Try again in 10 minutes.",
+    actionExpired: "This button is no longer valid",
+    actionFailed: "Home Assistant did not answer",
   },
   ar: {
     appName: "Samstream",
@@ -90,6 +106,14 @@ const STRINGS: Record<Language, Strings> = {
     camNext: "التالية",
     camFit: "الملاءمة",
     loadingCamera: "جارٍ تحميل الكاميرا",
+    actionSure: "هل أنت متأكد؟",
+    actionCancel: "إلغاء",
+    actionPin: "أدخل الرقم السري ثم ✓",
+    actionSent: "تم الإرسال إلى Home Assistant",
+    actionWrongPin: "رقم سري خاطئ",
+    actionLocked: "محاولات خاطئة كثيرة. حاول بعد 10 دقائق.",
+    actionExpired: "هذا الزر لم يعد صالحًا",
+    actionFailed: "لم يرد Home Assistant",
   },
 };
 

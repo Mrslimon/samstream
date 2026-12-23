@@ -72,6 +72,7 @@ from .onboard_tool import SamstreamOnboardToolView
 from .power_probe import async_setup_power_probe
 from .signin import SamstreamSignInView
 from .stream_relay import SamstreamMjpegView, SamstreamStreamView
+from .tv_buttons import SamstreamTvPressView
 from .tv_session import SamstreamTvSessionView
 from .tv_settings import SamstreamTvSettingsView, async_resolve_cameras
 from .validation import vol
@@ -129,6 +130,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.http.register_view(SamstreamStreamView())
     hass.http.register_view(SamstreamMjpegView())
     hass.http.register_view(SamstreamTvSessionView())
+    hass.http.register_view(SamstreamTvPressView())
     hass.http.register_view(SamstreamOnboardToolView())
     hass.http.register_view(SamstreamExportView())
     hass.http.register_view(SamstreamArtThumbnailView())
@@ -193,6 +195,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             vol.Optional("fit"): vol.In(CORNER_FITS),
             vol.Optional("hud"): cv.boolean,
             vol.Optional("live_badge"): cv.boolean,
+            # A button on the full-screen camera (tv_buttons.py).
+            vol.Optional("button"): vol.All(cv.string, vol.Length(min=1, max=40)),
+            vol.Optional("button_action"): vol.All(
+                cv.string, vol.Match(r"^[A-Za-z0-9_.-]{1,64}\Z")
+            ),
+            vol.Optional("button_confirm"): vol.All(cv.string, vol.Length(max=200)),
+            vol.Optional("button_pin"): vol.All(cv.string, vol.Match(r"^[0-9]{4,8}\Z")),
             # The former field: "off" means corner false, a corner its position.
             vol.Optional("tv_corner"): vol.In(TV_CORNERS),
         },

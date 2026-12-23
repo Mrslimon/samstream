@@ -30,6 +30,8 @@ if TYPE_CHECKING:
     from . import SamstreamConfigEntry
 
 _SESSIONS = f"{DOMAIN}_sessions"
+# The camera buttons on offer, one per TV (tv_buttons.py).
+BUTTON_OFFERS = f"{DOMAIN}_buttons"
 # A play command still counts when the app starts this long after it was given
 # (the TV may need to wake up first); later ones are history, not a request.
 COMMAND_TTL = 120.0
@@ -74,6 +76,11 @@ def set_command(
     session.command = command
     session.issued = time.monotonic()
     return session.seq
+
+
+def drop_button(hass: HomeAssistant, entry_id: str) -> None:
+    """Forget the button of a camera that left the screen."""
+    hass.data.get(BUTTON_OFFERS, {}).pop(entry_id, None)
 
 
 def current_command(
@@ -126,6 +133,10 @@ class SamstreamTvSessionView(HomeAssistantView):
                     async_dispatcher_send(hass, signal_playing(entry.entry_id), playing)
                 if ended is not None:
                     async_dispatcher_send(hass, signal_ended(entry.entry_id), ended)
+                # The camera left the screen: its button goes with it (closed
+                # and ended are None when the app reports neither).
+                if _session(hass, entry.entry_id).seq in (closed, ended):
+                    drop_button(hass, entry.entry_id)
                 if closed is not None:
                     async_dispatcher_send(hass, signal_closed(entry.entry_id), closed)
                 return self.json(session_answer(hass, entry, since), headers=_CORS)

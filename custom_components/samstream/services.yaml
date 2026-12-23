@@ -199,6 +199,22 @@ play_stream:
       default: true
       selector:
         boolean:
+    button:
+      example: "Unlock door"
+      selector:
+        text:
+    button_action:
+      example: "unlock_front_door"
+      selector:
+        text:
+    button_confirm:
+      example: "Unlock the front door?"
+      selector:
+        text:
+    button_pin:
+      selector:
+        text:
+          type: password
 
 play_grid:
   target:
