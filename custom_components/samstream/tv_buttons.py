@@ -63,20 +63,22 @@ class ButtonSpec:
     confirm: str | None
     pin: str | None
     https_only: bool = False
+    close: bool = False
 
 
-def button_spec(
+def button_spec(  # noqa: PLR0913 - one argument per action field
     label: str | None,
     action: str | None,
     confirm: str | None,
     pin: str | None,
     *,
     https_only: bool = False,
+    close: bool = False,
 ) -> ButtonSpec | None:
     """Return the asked-for button, or None; refuse half of one."""
     if label is not None and action is not None:
-        return ButtonSpec(label, action, confirm, pin, https_only)
-    if label or action or confirm or pin or https_only:
+        return ButtonSpec(label, action, confirm, pin, https_only, close)
+    if label or action or confirm or pin or https_only or close:
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="button_incomplete"
         )
@@ -92,6 +94,8 @@ class ButtonOffer:
     expires: float
     event: dict[str, Any]
     https_only: bool = False
+    # Run after a confirmed press (`button_close`).
+    confirmed: Callable[[], None] | None = None
 
 
 @dataclass
@@ -120,18 +124,24 @@ def offer_corner(
     return token
 
 
-def offer_button(
+def offer_button(  # noqa: PLR0913, PLR0917 - what one button is made of
     hass: HomeAssistant,
     entry: SamstreamConfigEntry,
     spec: ButtonSpec,
     seconds: int,
     event: dict[str, Any],
+    confirmed: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Arm a button and return what the TV needs to draw it."""
     token = secrets.token_urlsafe(24)
     offers: dict[str, ButtonOffer] = hass.data.setdefault(BUTTON_OFFERS, {})
     offers[entry.entry_id] = ButtonOffer(
-        token, spec.pin, time.monotonic() + seconds, dict(event), spec.https_only
+        token,
+        spec.pin,
+        time.monotonic() + seconds,
+        dict(event),
+        spec.https_only,
+        confirmed,
     )
     return {
         "label": spec.label,
@@ -188,6 +198,8 @@ def press(
     # A message sent later re-sends the command: without the used button.
     command.pop("button", None)
     hass.bus.async_fire(EVENT_ACTION, offer.event)
+    if offer.confirmed:
+        offer.confirmed()
     return "ok"
 
 

@@ -838,6 +838,10 @@
         "button_https_only": {
           "name": "الزر عبر HTTPS فقط",
           "description": "ارفض الزر ما لم يصل التلفزيون إلى Home Assistant عبر HTTPS."
+        },
+        "button_close": {
+          "name": "إغلاق الكاميرا بعد الزر",
+          "description": "يغلق الكاميرا بعد لحظة من تأكيد الزر."
         }
       }
     },

@@ -178,6 +178,11 @@ automation:
 A button uses the full screen unless you ask for the corner, and needs the Samstream TV app
 installed again after updating.
 
+**Close after confirming**
+
+Add `button_close: true` and the camera closes about 2 seconds after a confirmed press, going back
+to what was on before (or closing Samstream with `return_to_previous: false`).
+
 **On the corner box (experimental, not yet tried on a real TV)**
 
 Add `corner: true` to the action above. When something else is playing, the camera shows in the

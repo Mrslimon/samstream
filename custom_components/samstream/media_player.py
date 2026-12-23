@@ -164,6 +164,8 @@ CORNER_SHOW_WINDOW = 60
 # `duration` counts from the first frame; if the app never reports one (a
 # stream error, an old app), the return still comes this much later.
 FIRST_FRAME_WAIT_SECONDS = 30
+# After a confirmed camera button, before `button_close` leaves the camera.
+BUTTON_CLOSE_SECONDS = 2.0
 # Local control: how long to wait for the TV to re-dial the cloud.
 RECONNECT_WAIT_SECONDS = 30
 # Media browser folder with the TV's apps.
@@ -932,7 +934,26 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             "device_id": self.registry_entry.device_id if self.registry_entry else None,
             "camera": camera,
         }
-        return {"button": offer_button(self.hass, entry, spec, seconds, event)}
+        confirmed = self._close_after_press if spec.close else None
+        return {
+            "button": offer_button(self.hass, entry, spec, seconds, event, confirmed)
+        }
+
+    @callback
+    def _close_after_press(self) -> None:
+        """Leave the camera shortly after its button was confirmed."""
+        self.hass.async_create_task(self._async_close_camera(self._play_seq))
+
+    async def _async_close_camera(self, seq: int | None) -> None:
+        # Long enough to read "sent" on the TV.
+        await asyncio.sleep(BUTTON_CLOSE_SECONDS)
+        # Only that camera: a newer one, or one already left, is not ours.
+        if seq is None or seq != self._play_seq:
+            return
+        try:
+            await self.async_stop_stream()
+        except HomeAssistantError as err:
+            _LOGGER.warning("Could not close the camera after the button: %s", err)
 
     async def _async_corner_button(
         self,
@@ -984,6 +1005,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         button_confirm: str | None = None,
         button_pin: str | None = None,
         button_https_only: bool = False,
+        button_close: bool = False,
     ) -> None:
         """Show a camera on the TV (the `play_stream` action).
 
@@ -1017,6 +1039,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             "button_confirm": button_confirm,
             "button_pin": button_pin,
             "button_https_only": button_https_only,
+            "button_close": button_close,
         }
         spec = button_spec(
             button,
@@ -1024,6 +1047,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             button_confirm,
             button_pin,
             https_only=button_https_only,
+            close=button_close,
         )
         if spec and spec.https_only and not _internal_url_is_https(self.hass):
             raise ServiceValidationError(

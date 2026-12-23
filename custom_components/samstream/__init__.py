@@ -204,6 +204,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             vol.Optional("button_confirm"): vol.All(cv.string, vol.Length(max=200)),
             vol.Optional("button_pin"): vol.All(cv.string, vol.Match(r"^[0-9]{4,8}\Z")),
             vol.Optional("button_https_only"): cv.boolean,
+            vol.Optional("button_close"): cv.boolean,
             # The former field: "off" means corner false, a corner its position.
             vol.Optional("tv_corner"): vol.In(TV_CORNERS),
         },

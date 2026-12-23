@@ -2,6 +2,14 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b21 (2026-12-24, beta)
+
+### 🔘 Close the camera after its button
+
+No TV app reinstall needed.
+
+- **New:** `button_close: true` closes the full-screen camera shortly after the button is confirmed (#55, thanks @mtchecker).
+
 ## 0.5.1b20 (2026-12-23, beta)
 
 ### 🔊 Exact volume on soundbars that ignore it

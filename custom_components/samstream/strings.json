@@ -842,6 +842,10 @@
         "button_https_only": {
           "name": "Button only over HTTPS",
           "description": "Refuse the button unless the TV reaches Home Assistant over HTTPS."
+        },
+        "button_close": {
+          "name": "Close camera after the button",
+          "description": "Leave the camera a moment after the button is confirmed."
         }
       }
     },

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -295,3 +296,21 @@ async def test_a_tv_that_cannot_take_the_button_gets_the_full_screen(
     with patch(OFFER, AsyncMock(return_value=False)):
         await play(hass, **BUTTON, corner=True)
     assert current_command(hass, setup_entry)["button"]["label"] == "Unlock"
+
+
+@pytest.mark.parametrize("newer", [False, True])
+async def test_button_close_leaves_that_camera_only(
+    hass: HomeAssistant, setup_entry: MockConfigEntry, tv: Any, newer: bool  # noqa: FBT001
+) -> None:
+    await play(hass, **BUTTON, button_close=True)
+    stop = AsyncMock()
+    with (
+        patch(f"{PLAYER}.BUTTON_CLOSE_SECONDS", 0.05),
+        patch(f"{PLAYER}.SamstreamMediaPlayer.async_stop_stream", stop),
+    ):
+        assert await tv() == "ok"
+        if newer:
+            await play(hass)
+        await asyncio.sleep(0.1)
+        await hass.async_block_till_done()
+    assert stop.await_count == (0 if newer else 1)
