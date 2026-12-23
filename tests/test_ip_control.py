@@ -20,6 +20,7 @@ from custom_components.samstream.const import (
     CONF_IP_CONTROL,
     CONF_IP_CONTROL_PORT,
     CONF_IP_CONTROL_TOKEN,
+    CONF_OCF,
     DOMAIN,
 )
 
@@ -316,3 +317,26 @@ async def test_ip_control_timeout_reaches_the_contact_log(
     await coordinator._async_ip_input()  # noqa: SLF001
     assert coordinator.contact_log[-1]["event"] == "ip control: no answer"
     assert coordinator.contact_log[-1]["detail"] == "TimeoutError"
+
+
+async def test_channel_shows_with_local_control_on_but_not_connected(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    ip: MagicMock,
+) -> None:
+    hass.config_entries.async_update_entry(
+        setup_entry,
+        data={**setup_entry.data, CONF_IP_CONTROL_TOKEN: "t"},
+        options={**setup_entry.options, CONF_IP_CONTROL: True, CONF_OCF: True},
+    )
+    await hass.config_entries.async_reload(setup_entry.entry_id)
+    await hass.async_block_till_done()
+    channel = next(
+        item.entity_id
+        for item in er.async_entries_for_config_entry(
+            er.async_get(hass), setup_entry.entry_id
+        )
+        if item.domain == "sensor" and item.unique_id.endswith("channel")
+    )
+    assert hass.states.get(channel).state == "4618"

@@ -3,6 +3,10 @@
 `play_stream` with `button` puts a button on the TV. Pressing and confirming it
 fires the `samstream_action` event; the user's own automation does the rest.
 
+With `corner: true` the button starts on the corner box (experimental). OK there
+only asks Home Assistant to open the camera full screen, with the same button:
+nothing is fired from the corner box.
+
 The TV never names what happens. It only sends back the one-time key of the
 button Home Assistant put on screen (and the PIN, when one is set). The key:
 
@@ -19,6 +23,7 @@ import json
 import logging
 import secrets
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
@@ -44,6 +49,8 @@ PIN_TRIES = 5
 PIN_WINDOW = 600.0
 _MAX_BODY = 512
 _WRONG = f"{DOMAIN}_button_wrong_pins"
+# One-off addresses of corner boxes waiting for OK: token -> CornerOffer.
+CORNER_OFFERS = f"{DOMAIN}_corner_buttons"
 _CORS = {"Access-Control-Allow-Origin": "*"}
 
 
@@ -55,15 +62,21 @@ class ButtonSpec:
     action: str
     confirm: str | None
     pin: str | None
+    https_only: bool = False
 
 
 def button_spec(
-    label: str | None, action: str | None, confirm: str | None, pin: str | None
+    label: str | None,
+    action: str | None,
+    confirm: str | None,
+    pin: str | None,
+    *,
+    https_only: bool = False,
 ) -> ButtonSpec | None:
     """Return the asked-for button, or None; refuse half of one."""
     if label is not None and action is not None:
-        return ButtonSpec(label, action, confirm, pin)
-    if label or action or confirm or pin:
+        return ButtonSpec(label, action, confirm, pin, https_only)
+    if label or action or confirm or pin or https_only:
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="button_incomplete"
         )
@@ -78,6 +91,33 @@ class ButtonOffer:
     pin: str | None
     expires: float
     event: dict[str, Any]
+    https_only: bool = False
+
+
+@dataclass
+class CornerOffer:
+    """A corner box waiting for OK; `open` shows its camera full screen."""
+
+    entry_id: str
+    expires: float
+    open: Callable[[], bool]
+
+
+def offer_corner(
+    hass: HomeAssistant,
+    entry: SamstreamConfigEntry,
+    seconds: int,
+    open_full_screen: Callable[[], bool],
+) -> str:
+    """Return the one-off key of a corner box's button."""
+    offers: dict[str, CornerOffer] = hass.data.setdefault(CORNER_OFFERS, {})
+    now = time.monotonic()
+    for token, old in list(offers.items()):
+        if old.entry_id == entry.entry_id or now > old.expires:
+            del offers[token]
+    token = secrets.token_urlsafe(24)
+    offers[token] = CornerOffer(entry.entry_id, now + seconds, open_full_screen)
+    return token
 
 
 def offer_button(
@@ -91,7 +131,7 @@ def offer_button(
     token = secrets.token_urlsafe(24)
     offers: dict[str, ButtonOffer] = hass.data.setdefault(BUTTON_OFFERS, {})
     offers[entry.entry_id] = ButtonOffer(
-        token, spec.pin, time.monotonic() + seconds, dict(event)
+        token, spec.pin, time.monotonic() + seconds, dict(event), spec.https_only
     )
     return {
         "label": spec.label,
@@ -103,7 +143,12 @@ def offer_button(
 
 
 def press(
-    hass: HomeAssistant, entry: SamstreamConfigEntry, token: str, pin: str
+    hass: HomeAssistant,
+    entry: SamstreamConfigEntry,
+    token: str,
+    pin: str,
+    *,
+    secure: bool = False,
 ) -> str:
     """Check a confirmed press and fire the event: `ok`, or why not.
 
@@ -120,6 +165,14 @@ def press(
         or (command.get("button") or {}).get("token") != offer.token
         or not secrets.compare_digest(offer.token.encode(), token.encode())
     ):
+        return "expired"
+    if offer.https_only and not secure:
+        _LOGGER.warning(
+            "Refused the camera button on %s: it asks for HTTPS only, and the "
+            "press came over plain HTTP. Install the Samstream app again after "
+            "changing the internal URL",
+            entry.title,
+        )
         return "expired"
     if offer.pin is not None:
         wrong: dict[str, list[float]] = hass.data.setdefault(_WRONG, {})
@@ -165,8 +218,36 @@ class SamstreamTvPressView(HomeAssistantView):
                 return self._bad_request()
             if not isinstance(token, str) or not isinstance(pin, str):
                 return self._bad_request()
-            return self.json({"result": press(hass, entry, token, pin)}, headers=_CORS)
+            result = press(hass, entry, token, pin, secure=request.secure)
+            return self.json({"result": result}, headers=_CORS)
         return self.json_message("Unknown TV", HTTPStatus.NOT_FOUND, headers=_CORS)
 
     def _bad_request(self) -> web.Response:
         return self.json_message("Bad request", HTTPStatus.BAD_REQUEST, headers=_CORS)
+
+
+class SamstreamCornerButtonView(HomeAssistantView):
+    """POST /api/samstream/select/{token}: OK was pressed on a corner box."""
+
+    url = "/api/samstream/select/{token}"
+    name = "api:samstream:corner_button"
+    # No HA login on the TV: the one-off key and the TV's address decide.
+    requires_auth = False
+
+    async def post(self, request: web.Request, token: str) -> web.Response:
+        """Open the box's camera full screen, once."""
+        hass = request.app[KEY_HASS]
+        offers: dict[str, CornerOffer] = hass.data.get(CORNER_OFFERS, {})
+        offer = offers.get(token)
+        entry = hass.config_entries.async_get_entry(offer.entry_id) if offer else None
+        if (
+            offer is None
+            or entry is None
+            or not await async_from_tv(hass, request, entry)
+            # Taken only now: nothing can run between this and the call below.
+            or offers.pop(token, None) is None
+            or time.monotonic() > offer.expires
+            or not offer.open()
+        ):
+            return self.json_message("Unknown button", HTTPStatus.NOT_FOUND)
+        return self.json({"result": "ok"})

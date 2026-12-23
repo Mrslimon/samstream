@@ -47,6 +47,8 @@ namespace Notifier
     //     Samsung's own notification (PictureToast.cs); if it cannot be fetched
     //     the notification is posted the usual way, with `icon`.
     //   POST /camera/message?message=..   ts, nonce, "camera/message", message
+    //   POST /camera/button?label=&url=   ts, nonce, "camera/button", label, url
+    //     A button on the box just shown (experimental); OK posts to `url`.
     //   POST /camera/close?..             ts, nonce, "camera/close"
     // And whether video is playing or paused (Playback.cs), signed too:
     //   GET /playback?ts=&nonce=&sig=     ts, nonce, "playback"
@@ -292,6 +294,7 @@ namespace Notifier
             string fit = q["fit"] ?? string.Empty;
             string icon = q["icon"] ?? string.Empty;
             string chime = q["chime"] ?? string.Empty;
+            string label = q["label"] ?? string.Empty;
             string[] fields =
                 path == "/camera" ? new[]
                 {
@@ -302,6 +305,7 @@ namespace Notifier
                     "camera/image", corner, size, seconds, url, title, message, fit, icon, chime,
                 }
                 : path == "/camera/message" ? new[] { "camera/message", message }
+                : path == "/camera/button" ? new[] { "camera/button", label, url }
                 : path == "/camera/close" ? new[] { "camera/close" }
                 : null;
             if (fields == null)
@@ -344,6 +348,20 @@ namespace Notifier
                     work => _actions.Enqueue(work),
                     // No picture: the ordinary notification, with the icon.
                     () => _queue.Enqueue((heading, message, icon, string.Empty))));
+            }
+            else if (path == "/camera/button")
+            {
+                if (label.Length == 0 || !IsHttp(url))
+                {
+                    TryRespond(ctx, 400, "bad request");
+                    return;
+                }
+                if (!CornerCamera.CanTakeButton())
+                {
+                    TryRespond(ctx, 409, "no window of its own on this TV");
+                    return;
+                }
+                _actions.Enqueue(() => _camera.OfferButton(label, url));
             }
             else if (path == "/camera/message")
             {

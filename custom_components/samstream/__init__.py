@@ -72,7 +72,7 @@ from .onboard_tool import SamstreamOnboardToolView
 from .power_probe import async_setup_power_probe
 from .signin import SamstreamSignInView
 from .stream_relay import SamstreamMjpegView, SamstreamStreamView
-from .tv_buttons import SamstreamTvPressView
+from .tv_buttons import SamstreamCornerButtonView, SamstreamTvPressView
 from .tv_session import SamstreamTvSessionView
 from .tv_settings import SamstreamTvSettingsView, async_resolve_cameras
 from .validation import vol
@@ -131,6 +131,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.http.register_view(SamstreamMjpegView())
     hass.http.register_view(SamstreamTvSessionView())
     hass.http.register_view(SamstreamTvPressView())
+    hass.http.register_view(SamstreamCornerButtonView())
     hass.http.register_view(SamstreamOnboardToolView())
     hass.http.register_view(SamstreamExportView())
     hass.http.register_view(SamstreamArtThumbnailView())
@@ -202,6 +203,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             ),
             vol.Optional("button_confirm"): vol.All(cv.string, vol.Length(max=200)),
             vol.Optional("button_pin"): vol.All(cv.string, vol.Match(r"^[0-9]{4,8}\Z")),
+            vol.Optional("button_https_only"): cv.boolean,
             # The former field: "off" means corner false, a corner its position.
             vol.Optional("tv_corner"): vol.In(TV_CORNERS),
         },

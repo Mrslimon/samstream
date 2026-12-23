@@ -215,6 +215,9 @@ play_stream:
       selector:
         text:
           type: password
+    button_https_only:
+      selector:
+        boolean:
 
 play_grid:
   target:

@@ -290,6 +290,7 @@ def test_notifier_accepts_what_home_assistant_sends() -> None:
         assert f'q["{name}"]' in program
     assert f"stay > {MAX_CORNER_SECONDS}" in program
     assert 'path == "/camera/image"' in program
+    assert 'path == "/camera/button" ? new[] { "camera/button", label, url }' in program
     toast = (folder / "PictureToast.cs").read_text(encoding="utf-8")
     for position in NOTIFICATION_IMAGE_POSITIONS:
         assert f'"{position}"' in toast

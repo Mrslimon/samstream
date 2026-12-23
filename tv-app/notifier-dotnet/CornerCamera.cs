@@ -76,6 +76,10 @@ namespace Notifier
         private Timer _close;
         private Timer _place;
         private int _run;
+        // The button on the box, while the box holds the remote for it.
+        private TextLabel _button;
+        private string _buttonUrl;
+        private DateTime _buttonArmed;
 
         public static bool KnownSize(string size) => Sizes.ContainsKey(size);
 
@@ -223,8 +227,92 @@ namespace Notifier
             }
         }
 
+        // A button can only live in a window of its own: the app's main window
+        // must never take the remote.
+        public static bool CanTakeButton() => OwnWindowConstructor() != null;
+
+        // Experimental. While the button shows, the box holds the remote: OK
+        // tells Home Assistant (which opens the camera full screen), Back closes
+        // the box. Nothing is confirmed or unlocked from here.
+        public void OfferButton(string label, string url)
+        {
+            var window = _window;
+            if (window == null || window == Window.Instance || _box == null || _button != null)
+            {
+                return;
+            }
+            _buttonUrl = url;
+            // A key pressed while the box was appearing is not an answer to it.
+            _buttonArmed = DateTime.UtcNow.AddSeconds(1);
+            _button = Label(Color.White);
+            _button.Text = "OK: " + label;
+            _button.PixelSize = 22 * _textScale;
+            _button.BackgroundColor = new Color(0.10f, 0.45f, 0.91f, 0.95f);
+            _button.Size2D = new Size2D(_size.Width, 40);
+            // At the edge the caption does not use.
+            _button.Position2D = new Position2D(
+                Margin, _textOnTop ? Margin + _size.Height - 40 : Margin);
+            _box.Add(_button);
+            window.KeyEvent += OnKey;
+            Try("take keys", () =>
+            {
+                window.SetAcceptFocus(true);
+                window.Activate();
+            });
+        }
+
+        private void OnKey(object sender, Window.KeyEventArgs e)
+        {
+            if (e.Key.State != Key.StateType.Down || DateTime.UtcNow < _buttonArmed)
+            {
+                return;
+            }
+            string key = e.Key.KeyPressedName;
+            if (key == "Return")
+            {
+                string url = _buttonUrl;
+                Close();
+                new Thread(() => Press(url)) { IsBackground = true }.Start();
+            }
+            else if (key == "XF86Back" || key == "Escape")
+            {
+                Close();
+            }
+        }
+
+        private static void Press(string url)
+        {
+            try
+            {
+                using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6)))
+                using (var response = Http.PostAsync(url, new StringContent(string.Empty), timeout.Token)
+                    .GetAwaiter().GetResult())
+                {
+                    response.EnsureSuccessStatusCode();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag, "BUTTON_FAIL " + ex.GetType().Name + ": " + ex.Message);
+            }
+        }
+
         public void Close()
         {
+            // Give the remote back before the window goes.
+            if (_button != null)
+            {
+                var held = _window;
+                if (held != null)
+                {
+                    held.KeyEvent -= OnKey;
+                    Try("release keys", () => held.SetAcceptFocus(false));
+                }
+                _box?.Remove(_button);
+                _button.Dispose();
+                _button = null;
+                _buttonUrl = null;
+            }
             _stop?.Cancel();
             _stop = null;
             _draw?.Stop();
@@ -261,13 +349,15 @@ namespace Notifier
 
         // A second window needs a constructor the Tizen 4 build target does not
         // declare, so look for it on the TV. Null where there is none.
+        private static ConstructorInfo OwnWindowConstructor() => typeof(Window).GetConstructor(
+            BindingFlags.Instance | BindingFlags.Public, null,
+            new[] { typeof(string), typeof(Rectangle), typeof(bool) }, null);
+
         internal static Window NewWindow(int x, int y, int width, int height)
         {
             try
             {
-                var ctor = typeof(Window).GetConstructor(
-                    BindingFlags.Instance | BindingFlags.Public, null,
-                    new[] { typeof(string), typeof(Rectangle), typeof(bool) }, null);
+                var ctor = OwnWindowConstructor();
                 if (ctor == null)
                 {
                     return null;

@@ -33,7 +33,7 @@ from .const import (
     SCREEN_OTHER,
     TV_PLUS_APP,
 )
-from .coordinator import SamstreamCoordinator
+from .coordinator import SamstreamCoordinator, SamstreamState
 from .entity import SamstreamEntity
 
 PARALLEL_UPDATES = 0
@@ -231,7 +231,7 @@ class TvSettingSensor(SamstreamEntity, SensorEntity):
 
 
 class IpChannelSensor(SamstreamEntity, SensorEntity):
-    """The channel number over IP Control (local control has its own sensor)."""
+    """The channel number over IP Control, when local control is off."""
 
     _attr_translation_key = "channel"
 
@@ -247,10 +247,14 @@ class IpChannelSensor(SamstreamEntity, SensorEntity):
     @property
     def native_value(self) -> str | None:
         """The number, unless another app is in front of the tuner."""
-        data = self.coordinator.data
-        if not data.is_on or data.app_id not in (None, TV_PLUS_APP):
-            return None
-        return data.ip_channel
+        return _ip_channel(self.coordinator.data)
+
+
+def _ip_channel(data: SamstreamState) -> str | None:
+    """Return the IP Control channel number while the tuner or TV Plus shows."""
+    if not data.is_on or data.app_id not in (None, TV_PLUS_APP):
+        return None
+    return data.ip_channel
 
 
 def _channel(ocf: OcfTvState) -> str | None:
@@ -349,17 +353,22 @@ class OcfSensor(SamstreamEntity, SensorEntity):
     @property
     def available(self) -> bool:
         """While the TV reports over local control (a channel can be empty)."""
-        ocf = self.coordinator.data.ocf
-        if not super().available or ocf is None:
+        if not super().available:
             return False
-        key = self.entity_description.key
-        return key == "channel" or self.entity_description.value_fn(ocf) is not None
+        ocf = self.coordinator.data.ocf
+        # Local control may be on and not connected: IP Control still counts (#54).
+        if self.entity_description.key == "channel":
+            return ocf is not None or _ip_channel(self.coordinator.data) is not None
+        return ocf is not None and self.entity_description.value_fn(ocf) is not None
 
     @property
     def native_value(self) -> StateType:
         """The reported value."""
         ocf = self.coordinator.data.ocf
-        return self.entity_description.value_fn(ocf) if ocf else None
+        value = self.entity_description.value_fn(ocf) if ocf else None
+        if value is None and self.entity_description.key == "channel":
+            return _ip_channel(self.coordinator.data)
+        return value
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

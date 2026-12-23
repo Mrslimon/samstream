@@ -240,6 +240,24 @@ async def async_show_camera(
     return await _async_camera_post(hass, host, signed_camera_url(host, secret, view))
 
 
+async def async_offer_corner_button(
+    hass: HomeAssistant, host: str, secret: str, label: str, url: str
+) -> bool:
+    """Put a button on the corner camera; False when the notifier cannot.
+
+    `url` is what the TV posts to when OK is pressed (tv_buttons.py).
+    """
+    label = label[:_MAX_TEXT]
+    request = _signed_url(
+        host,
+        secret,
+        "/camera/button",
+        ["camera/button", label, url],
+        {"label": label, "url": url},
+    )
+    return await _async_camera_post(hass, host, request)
+
+
 async def async_show_image(
     hass: HomeAssistant, host: str, secret: str, view: dict[str, str]
 ) -> bool:

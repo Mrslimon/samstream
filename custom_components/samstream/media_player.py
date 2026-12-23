@@ -50,6 +50,7 @@ from homeassistant.exceptions import (
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util.json import JsonValueType
 
 from . import SamstreamConfigEntry
@@ -95,6 +96,7 @@ from .notifier import (
     async_camera_message,
     async_close_camera,
     async_notifier_alive,
+    async_offer_corner_button,
     async_post_native,
     async_show_camera,
     async_show_image,
@@ -110,7 +112,13 @@ from .stream_relay import (
     revoke_corner_preview,
     tv_stream_url,
 )
-from .tv_buttons import BUTTON_MAX_SECONDS, ButtonSpec, button_spec, offer_button
+from .tv_buttons import (
+    BUTTON_MAX_SECONDS,
+    ButtonSpec,
+    button_spec,
+    offer_button,
+    offer_corner,
+)
 from .tv_session import (
     current_command,
     drop_button,
@@ -257,6 +265,15 @@ def _art_folder() -> BrowseMedia:
         can_expand=True,
         children_media_class=MediaClass.IMAGE,
     )
+
+
+def _internal_url_is_https(hass: HomeAssistant) -> bool:
+    """Tell whether the address the TV uses for Home Assistant is HTTPS."""
+    try:
+        url = get_url(hass, allow_external=False, allow_cloud=False)
+    except NoURLAvailableError:
+        return False
+    return urlsplit(url).scheme == "https"
 
 
 class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
@@ -906,7 +923,34 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         }
         return {"button": offer_button(self.hass, entry, spec, seconds, event)}
 
-    async def async_play_stream(  # noqa: PLR0913, PLR0915 - one argument per action field
+    async def _async_corner_button(
+        self,
+        spec: ButtonSpec,
+        box: str,
+        seconds: int,
+        full_screen: dict[str, Any],
+    ) -> bool:
+        """Put the button on the corner box; OK there opens the full screen."""
+        entry = self.coordinator.config_entry
+
+        def open_full_screen() -> bool:
+            # Only while that very box is still the one on the TV.
+            if self._corner_token != box or not self._corner_showing():
+                return False
+            self.hass.async_create_task(self.async_play_stream(**full_screen))
+            return True
+
+        token = offer_corner(self.hass, entry, seconds, open_full_screen)
+        base = get_url(self.hass, allow_external=False, allow_cloud=False)
+        return await async_offer_corner_button(
+            self.hass,
+            entry.data[CONF_HOST],
+            ensure_tv_secret(self.hass, entry),
+            spec.label,
+            f"{base.rstrip('/')}/api/samstream/select/{token}",
+        )
+
+    async def async_play_stream(  # noqa: C901, PLR0913, PLR0915 - one argument per action field
         self,
         *,
         camera: str,
@@ -928,6 +972,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         button_action: str | None = None,
         button_confirm: str | None = None,
         button_pin: str | None = None,
+        button_https_only: bool = False,
     ) -> None:
         """Show a camera on the TV (the `play_stream` action).
 
@@ -945,9 +990,36 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         end of `duration`, returns there. A second call while the camera shows
         keeps the original place to go back to.
         """
-        spec = button_spec(button, button_action, button_confirm, button_pin)
-        # The corner box takes no remote keys: a button needs the full screen.
-        corner = False if spec else corner
+        # This call again, full screen: what OK on a corner button runs.
+        full_screen: dict[str, Any] = {
+            "camera": camera,
+            "label": label,
+            "message": message,
+            "duration": duration,
+            "return_to_previous": return_to_previous,
+            "corner": False,
+            "fit": fit,
+            "hud": hud,
+            "live_badge": live_badge,
+            "button": button,
+            "button_action": button_action,
+            "button_confirm": button_confirm,
+            "button_pin": button_pin,
+            "button_https_only": button_https_only,
+        }
+        spec = button_spec(
+            button,
+            button_action,
+            button_confirm,
+            button_pin,
+            https_only=button_https_only,
+        )
+        if spec and spec.https_only and not _internal_url_is_https(self.hass):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="button_needs_https"
+            )
+        # A button takes the full screen unless the corner is asked for by name.
+        corner = False if spec and corner is not True else corner
         started = time.monotonic()
         _LOGGER.debug("%s: play_stream of %s started", self.entity_id, camera)
         with self._timed("camera stream source"):
@@ -1054,8 +1126,14 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 # The TV replaced the earlier box; its address goes too.
                 revoke_corner_preview(self.hass, self._corner_token)
                 self._corner_token = token
-                self._log_elapsed("play_stream done, in the corner,", started)
-                return
+                drop_button(self.hass, entry.entry_id)
+                if spec is None or await self._async_corner_button(
+                    spec, token, seconds, full_screen
+                ):
+                    self._log_elapsed("play_stream done, in the corner,", started)
+                    return
+                # This TV's notifier cannot take a button: full screen instead.
+                await self._async_close_corner()
         _LOGGER.debug(
             "%s: full screen (corner %s)",
             self.entity_id,

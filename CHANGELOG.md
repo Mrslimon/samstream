@@ -2,6 +2,16 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b19 (2026-12-23, beta)
+
+### 🔘 Camera button on the corner box and HTTPS only, channel sensor fixed
+
+After updating, press **Install Samstream app** once on each TV: the changes need TV app 0.17.7.
+
+- **Fixed:** With local control switched on but not connected, the channel sensor stayed empty even though IP Control reported the channel (#54).
+- **New:** `button_https_only` refuses the camera button unless the TV reaches Home Assistant over HTTPS (#55).
+- **New, experimental:** `corner: true` with a button puts it on the corner camera: OK opens the camera full screen, Back closes the box (#55). The box holds the remote while it shows. Not yet tried on a real TV.
+
 ## 0.5.1b18 (2026-12-23, beta)
 
 ### 🔘 A button on the camera

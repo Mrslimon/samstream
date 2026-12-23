@@ -713,6 +713,9 @@
     },
     "button_incomplete": {
       "message": "Give a button both its text and its action; the confirm message and PIN need a button."
+    },
+    "button_needs_https": {
+      "message": "This button asks for HTTPS only, but Home Assistant's internal URL is not https. Set an https internal URL and press Install Samstream app again."
     }
   },
   "services": {
@@ -831,6 +834,10 @@
         "button_pin": {
           "name": "PIN",
           "description": "4 to 8 digits the viewer must enter. Checked in Home Assistant, never sent to the TV."
+        },
+        "button_https_only": {
+          "name": "Button only over HTTPS",
+          "description": "Refuse the button unless the TV reaches Home Assistant over HTTPS."
         }
       }
     },

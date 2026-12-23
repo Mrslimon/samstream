@@ -175,8 +175,23 @@ automation:
           entity_id: lock.front_door
 ```
 
-A button always uses the full screen, and needs the Samstream TV app installed again after
-updating.
+A button uses the full screen unless you ask for the corner, and needs the Samstream TV app
+installed again after updating.
+
+**On the corner box (experimental, not yet tried on a real TV)**
+
+Add `corner: true` to the action above. When something else is playing, the camera shows in the
+corner with **OK: Unlock door** on it. **OK** opens the camera full screen, where the confirm
+message and PIN work as usual. **Back** closes the box.
+
+While that box is on screen it holds the remote: the other keys do not reach the app underneath,
+and that app may pause. TVs that cannot give the box its own window show the full screen instead.
+
+**HTTPS only**
+
+Add `button_https_only: true` to refuse the button unless the TV reaches Home Assistant over
+HTTPS. It needs an `https` internal URL served by Home Assistant itself (not a reverse proxy),
+with a certificate the TV accepts. After changing the URL, press **Install Samstream app** again.
 
 **How it is protected**
 

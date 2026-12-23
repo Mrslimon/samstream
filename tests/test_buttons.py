@@ -17,7 +17,12 @@ from pytest_homeassistant_custom_component.common import (
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.samstream.const import CONF_TV_SECRET, DOMAIN
-from custom_components.samstream.tv_buttons import BUTTON_OFFERS, EVENT_ACTION
+from custom_components.samstream.tv_buttons import (
+    BUTTON_OFFERS,
+    CORNER_OFFERS,
+    EVENT_ACTION,
+    press,
+)
 from custom_components.samstream.tv_session import current_command
 
 from .test_tv_peer import PLAYER, RTSP, TV, client_is_the_tv
@@ -191,3 +196,102 @@ async def test_a_weak_or_odd_pin_is_refused(
 ) -> None:
     with pytest.raises(vol.Invalid):
         await play(hass, **BUTTON, button_pin=pin)
+
+
+async def test_https_only_needs_an_https_internal_url(
+    hass: HomeAssistant, setup_entry: MockConfigEntry, mock_tv: MagicMock
+) -> None:
+    await hass.config.async_update(internal_url="http://192.168.1.2:8123")
+    with pytest.raises(ServiceValidationError):
+        await play(hass, **BUTTON, button_https_only=True)
+    with pytest.raises(ServiceValidationError):
+        await play(hass, button_https_only=True)
+
+
+async def test_https_only_refuses_a_plain_http_press(
+    hass: HomeAssistant, setup_entry: MockConfigEntry, tv: Any
+) -> None:
+    events = async_capture_events(hass, EVENT_ACTION)
+    await hass.config.async_update(internal_url="https://ha.local:8123")
+    await play(hass, **BUTTON, button_https_only=True)
+    token = current_command(hass, setup_entry)["button"]["token"]
+    # The test client speaks plain HTTP.
+    assert await tv(token) == "expired"
+    await hass.async_block_till_done()
+    assert events == []
+    assert press(hass, setup_entry, token, "", secure=True) == "ok"
+
+
+OFFER = f"{PLAYER}.async_offer_corner_button"
+
+
+@pytest.fixture
+def corner_box() -> Any:
+    """Make the TV busy and its notifier willing to show a corner box."""
+    with (
+        patch(f"{PLAYER}.async_show_camera", AsyncMock(return_value=True)),
+        patch(f"{PLAYER}.async_close_camera", AsyncMock(return_value=True)),
+        patch(
+            f"{PLAYER}.SamstreamMediaPlayer._async_something_playing",
+            AsyncMock(return_value=True),
+        ),
+    ):
+        yield
+
+
+async def test_ok_on_the_corner_opens_the_full_screen_once(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    hass_client_no_auth: ClientSessionGenerator,
+    corner_box: None,
+) -> None:
+    await hass.config.async_update(internal_url="http://192.168.1.2:8123")
+    events = async_capture_events(hass, EVENT_ACTION)
+    with (
+        patch(OFFER, AsyncMock(return_value=True)) as offered,
+        patch(f"{PLAYER}.async_get_stream_source", AsyncMock(return_value=RTSP)),
+    ):
+        await play(hass, **BUTTON, corner=True, button_pin="4321")
+        label, url = offered.call_args.args[3:]
+        assert label == "Unlock"
+        assert url.startswith("http://192.168.1.2:8123/api/samstream/select/")
+        # The box carries no command for the app and no key that fires anything.
+        assert "button" not in (current_command(hass, setup_entry) or {})
+        client_is_the_tv(hass, setup_entry)
+        client = await hass_client_no_auth()
+        path = url.removeprefix("http://192.168.1.2:8123")
+        with patch(f"{PLAYER}.async_get_stream_source", AsyncMock(return_value=RTSP)):
+            assert (await client.post(path)).status == 200
+            await hass.async_block_till_done()
+        assert current_command(hass, setup_entry)["button"]["pin"] is True
+        assert (await client.post(path)).status == 404
+    assert events == []
+
+
+async def test_another_address_cannot_open_a_corner_button(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    hass_client_no_auth: ClientSessionGenerator,
+    corner_box: None,
+) -> None:
+    await hass.config.async_update(internal_url="http://192.168.1.2:8123")
+    with patch(OFFER, AsyncMock(return_value=True)) as offered:
+        await play(hass, **BUTTON, corner=True)
+    client = await hass_client_no_auth()
+    path = offered.call_args.args[4].removeprefix("http://192.168.1.2:8123")
+    assert (await client.post(path)).status == 404
+    assert len(hass.data[CORNER_OFFERS]) == 1
+
+
+async def test_a_tv_that_cannot_take_the_button_gets_the_full_screen(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    corner_box: None,
+) -> None:
+    await hass.config.async_update(internal_url="http://192.168.1.2:8123")
+    with patch(OFFER, AsyncMock(return_value=False)):
+        await play(hass, **BUTTON, corner=True)
+    assert current_command(hass, setup_entry)["button"]["label"] == "Unlock"

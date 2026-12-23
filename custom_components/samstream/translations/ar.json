@@ -713,6 +713,9 @@
     },
     "button_incomplete": {
       "message": "أدخل نص الزر وإجراءه معًا؛ رسالة التأكيد والرقم السري يحتاجان إلى زر."
+    },
+    "button_needs_https": {
+      "message": "هذا الزر يعمل عبر HTTPS فقط، لكن العنوان الداخلي لـ Home Assistant ليس https. اضبط عنوانًا داخليًا يبدأ بـ https ثم اضغط «تثبيت تطبيق Samstream» مرة أخرى."
     }
   },
   "services": {
@@ -831,6 +834,10 @@
         "button_pin": {
           "name": "الرقم السري",
           "description": "من 4 إلى 8 أرقام يدخلها المشاهد. يتحقق منه Home Assistant ولا يُرسل إلى التلفزيون."
+        },
+        "button_https_only": {
+          "name": "الزر عبر HTTPS فقط",
+          "description": "ارفض الزر ما لم يصل التلفزيون إلى Home Assistant عبر HTTPS."
         }
       }
     },
