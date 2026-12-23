@@ -589,7 +589,12 @@ class CloudDevice:
 
     async def set_sound_output(self, output_id: str) -> int:
         """Sound output (TV speaker, soundbar, ...) by id, from `sound_outputs`."""
-        return await self.post(MEDIA_OUTPUT, {"curMediaOutput": output_id})
+        code, body = await self.request(
+            POST, MEDIA_OUTPUT, {"curMediaOutput": output_id}
+        )
+        # Some TVs ignore this write (#48): keep their answer for the report.
+        _LOGGER.debug("Sound output %r: %s %r", output_id, code_text(code), body)
+        return code
 
     async def send_key(self, key: str) -> int:
         """Press a remote key such as `KEY_HOME`."""

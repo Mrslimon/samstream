@@ -219,6 +219,8 @@ OWN_KEY_SECONDS = 3
 # Sound output types (local control) where the TV volume does not apply (#5, #44,
 # and QSYM: Q-Symphony with a soundbar, #48).
 EXTERNAL_OUTPUT_TYPES = frozenset({"OPTICAL", "HDMI", "ARC", "EARC", "QSYM"})
+# Between volume key presses when stepping to a level the TV refuses to set.
+VOLUME_KEY_DELAY = 0.2
 FEATURES = (
     MediaPlayerEntityFeature.TURN_ON
     | MediaPlayerEntityFeature.TURN_OFF
@@ -546,10 +548,36 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
     async def async_set_volume_level(self, volume: float) -> None:
         """Exact volume through UPnP."""
         level = round(volume * 100)
-        await self._async_call(self.coordinator.tv.rendering.set_volume(level))
+        level = await self._async_call(self._set_volume(level))
         self.coordinator.async_set_updated_data(
             replace(self.coordinator.data, volume=level)
         )
+
+    async def _set_volume(self, level: int) -> int:
+        """Set the volume and return it.
+
+        Some outputs, such as a Bluetooth soundbar, report a volume but refuse
+        SetVolume (#52): then step there with the volume keys.
+        """
+        rendering = self.coordinator.tv.rendering
+        try:
+            await rendering.set_volume(level)
+        except SamstreamConnectionError:
+            raise
+        except SamstreamError as refused:
+            try:
+                current = await rendering.get_volume()
+            except SamstreamError:
+                raise refused from None
+            if level == current:
+                return level
+            await self.coordinator.tv.send_keys(
+                ["KEY_VOLUP" if level > current else "KEY_VOLDOWN"],
+                repeats=abs(level - current),
+                delay=VOLUME_KEY_DELAY,
+            )
+            return await rendering.get_volume()
+        return level
 
     async def async_mute_volume(self, mute: bool) -> None:  # noqa: FBT001
         """Mute through UPnP (KEY_MUTE only toggles)."""

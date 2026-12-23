@@ -6,7 +6,11 @@ from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from aiosamstream import SamstreamAuthError, SamstreamConnectionError
+from aiosamstream import (
+    SamstreamAuthError,
+    SamstreamConnectionError,
+    SamstreamError,
+)
 from homeassistant.components.media_player import (
     ATTR_MEDIA_VOLUME_LEVEL,
     ATTR_MEDIA_VOLUME_MUTED,
@@ -24,6 +28,7 @@ from pytest_homeassistant_custom_component.common import (
 from custom_components.samstream.const import DOMAIN
 from custom_components.samstream.coordinator import default_wol_target
 from custom_components.samstream.keys import normalize_key
+from custom_components.samstream.media_player import VOLUME_KEY_DELAY
 from custom_components.samstream.tv_session import current_command
 
 from .conftest import MAC, TV_INFO
@@ -397,3 +402,33 @@ async def test_polls_and_power_commands_are_logged(
 
     events = [line["event"] for line in coordinator.contact_log]
     assert events == ["poll: no answer", "poll: standby"]
+
+
+@pytest.mark.parametrize(
+    ("start", "key", "presses"),
+    [(20, "KEY_VOLUP", 5), (30, "KEY_VOLDOWN", 5), (25, None, 0)],
+)
+@pytest.mark.usefixtures("setup_entry")
+async def test_refused_volume_is_stepped_with_keys(
+    hass: HomeAssistant,
+    mock_tv: MagicMock,
+    start: int,
+    key: str | None,
+    presses: int,
+) -> None:
+    """A Bluetooth soundbar refuses SetVolume but follows the volume keys (#52)."""
+    mock_tv.rendering.set_volume.side_effect = SamstreamError("rejected")
+    mock_tv.rendering.get_volume.side_effect = [start, 25]
+    await hass.services.async_call(
+        "media_player",
+        "volume_set",
+        {ATTR_ENTITY_ID: TV, ATTR_MEDIA_VOLUME_LEVEL: 0.25},
+        blocking=True,
+    )
+    if key:
+        mock_tv.send_keys.assert_awaited_once_with(
+            [key], repeats=presses, delay=VOLUME_KEY_DELAY
+        )
+    else:
+        mock_tv.send_keys.assert_not_awaited()
+    assert hass.states.get(TV).attributes["volume_level"] == 0.25

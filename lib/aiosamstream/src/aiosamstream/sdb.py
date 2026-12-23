@@ -53,6 +53,13 @@ CLIENT_VERSION = 0x01000000
 CLIENT_MAX_DATA = 256 * 1024
 SYNC_DATA_MAX = 64 * 1024
 BANNER = b"host::samstream"
+# (offered payload size, banner) per connect attempt. The last one is what the
+# reference client says, for a TV that hangs up on ours without answering (#53).
+_HELLOS = (
+    (CLIENT_MAX_DATA, BANNER),
+    (CLIENT_MAX_DATA, BANNER),
+    (4096, b"host::sdb-net-client"),
+)
 KEY_COMMENT = " samstream@homeassistant"
 
 _HEADER = struct.Struct("<6I")
@@ -62,7 +69,6 @@ _RSA_WORDS = _RSA_BITS // 32
 
 # sdbd sometimes drops a fresh connection mid-handshake, typically right after the
 # previous one was torn down; a new socket a moment later works.
-_CONNECT_ATTEMPTS = 3
 _CONNECT_RETRY_DELAY = 0.4
 _DUID_ATTEMPTS = 3
 _INSTALL_FAILED = re.compile(
@@ -199,12 +205,15 @@ class SdbClient:
 
     async def connect(self) -> None:
         """Connect, retrying the handshake a few times."""
-        for attempt in range(_CONNECT_ATTEMPTS):
+        for attempt, (offered, banner) in enumerate(_HELLOS):
             try:
-                await self._connect_once()
+                await self._connect_once(offered, banner)
             except (OSError, asyncio.IncompleteReadError, TimeoutError) as err:
                 await self._drop()
-                if attempt == _CONNECT_ATTEMPTS - 1:
+                _LOGGER.debug(
+                    "sdb handshake %s with %s failed: %r", attempt + 1, self.host, err
+                )
+                if attempt == len(_HELLOS) - 1:
                     msg = (
                         f"Cannot open sdb on {self.host}:{self.port}. Is Developer "
                         "Mode on with this machine's IP as the host?"
@@ -364,17 +373,17 @@ class SdbClient:
 
     # --- connection internals -------------------------------------------------
 
-    async def _connect_once(self) -> None:
+    async def _connect_once(self, offered: int, hello: bytes) -> None:
         async with asyncio.timeout(self.timeout):
             self._reader, self._writer = await asyncio.open_connection(
                 self.host, self.port
             )
-            await self._send(CNXN, CLIENT_VERSION, CLIENT_MAX_DATA, BANNER)
+            await self._send(CNXN, CLIENT_VERSION, offered, hello)
             signed = False
             while True:
                 command, arg0, arg1, payload = await self._read_frame()
                 if command == CNXN:
-                    self.max_data = min(CLIENT_MAX_DATA, arg1 or self.max_data)
+                    self.max_data = min(offered, arg1 or self.max_data)
                     self.banner = payload.decode(errors="replace").strip("\x00")
                     break
                 if command != AUTH:

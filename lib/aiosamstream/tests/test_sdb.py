@@ -8,7 +8,13 @@ from unittest.mock import patch
 
 import pytest
 from aiosamstream import SdbConnectionError, SdbError, needs_device_profile
-from aiosamstream.sdb import KEY_COMMENT, SdbClient, android_public_key, generate_key
+from aiosamstream.sdb import (
+    CNXN,
+    KEY_COMMENT,
+    SdbClient,
+    android_public_key,
+    generate_key,
+)
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
@@ -291,3 +297,23 @@ async def test_duid_printed_twice(sdbd: Any) -> None:
     sdbd.shell["0 getduid"] = ["EXCBZZZZGFIFJSY\nEXCBZZZZGFIFJSY\n"]
     async with client(sdbd) as sdb:
         assert await sdb.duid() == "EXCBZZZZGFIFJSY"
+
+
+async def test_last_retry_says_hello_as_the_reference_client(sdbd: Any) -> None:
+    hellos: list[tuple[int, bytes]] = []
+    send = SdbClient._send  # noqa: SLF001
+
+    async def spy(self: SdbClient, *frame: Any) -> None:
+        if frame[0] == CNXN:
+            hellos.append((frame[2], frame[3]))
+        await send(self, *frame)
+
+    sdbd.drop_first_connections = 2
+    with (
+        patch("aiosamstream.sdb._CONNECT_RETRY_DELAY", 0),
+        patch.object(SdbClient, "_send", spy),
+    ):
+        async with client(sdbd) as sdb:
+            assert sdb.banner == "device::FAKE::0"
+
+    assert hellos[-1] == (4096, b"host::sdb-net-client")

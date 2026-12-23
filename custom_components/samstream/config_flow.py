@@ -1854,8 +1854,14 @@ def _error_key(err: BaseException) -> str:
     if isinstance(err, TimeoutError):
         return "sign_in_timeout"
     if isinstance(err, SamsungCertError):
+        _LOGGER.warning("Samsung sign-in failed: %s", err)
         return "sign_in_failed"
     if isinstance(err, HomeAssistantError) and err.translation_key:
+        _LOGGER.warning(
+            "Samsung sign-in failed: %s (%s)",
+            err.translation_key,
+            err.__cause__ or err.translation_placeholders,
+        )
         return err.translation_key
     _LOGGER.error("Unexpected error during Samsung sign-in", exc_info=err)
     return "unknown"

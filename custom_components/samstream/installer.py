@@ -200,6 +200,7 @@ async def _read_duid(
     try:
         duid = await sdb.duid()
     except SdbError as err:
+        _LOGGER.warning("Could not read the DUID of %s: %s", entry.title, err)
         raise HomeAssistantError(
             translation_domain=DOMAIN,
             translation_key="install_failed",
