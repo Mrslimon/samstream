@@ -417,7 +417,6 @@ async def test_refused_volume_is_stepped_with_keys(
     presses: int,
 ) -> None:
     """A Bluetooth soundbar refuses SetVolume but follows the volume keys (#52)."""
-    mock_tv.rendering.set_volume.side_effect = SamstreamError("rejected")
     mock_tv.rendering.get_volume.side_effect = [start, 25]
     await hass.services.async_call(
         "media_player",

@@ -579,23 +579,17 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         SetVolume (#52): then step there with the volume keys.
         """
         rendering = self.coordinator.tv.rendering
-        try:
-            await rendering.set_volume(level)
-        except SamstreamConnectionError:
-            raise
-        except SamstreamError as refused:
-            try:
-                current = await rendering.get_volume()
-            except SamstreamError:
-                raise refused from None
-            if level == current:
-                return level
+        await rendering.set_volume(level)
+
+        current_level = await rendering.get_volume()
+        if current_level != level:
             await self.coordinator.tv.send_keys(
-                ["KEY_VOLUP" if level > current else "KEY_VOLDOWN"],
-                repeats=abs(level - current),
+                ["KEY_VOLUP" if level > current_level else "KEY_VOLDOWN"],
+                repeats=abs(level - current_level),
                 delay=VOLUME_KEY_DELAY,
             )
             return await rendering.get_volume()
+
         return level
 
     async def async_mute_volume(self, mute: bool) -> None:  # noqa: FBT001
