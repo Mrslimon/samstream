@@ -6,6 +6,8 @@ Every release's section below is what Home Assistant shows in the update dialog.
 
 ### 🛠️ Fixes from the latest reports
 
+After updating, press **Install Samstream app** once on each TV: the helper changes (#12, #46) reach the TV only then.
+
 - **Fixed:** A TV that reports its MAC address as `none`, such as a 2020 Q60T, no longer makes every update fail, and turning it on works again (#50, thanks @jaydeep-pipaliya).
 - **New:** The 2020 Q60T reports playing and paused (#46, thanks @PierfrancescoArdino).
 - **Changed:** The notification helper on the TV now quits when the TV goes to standby and starts again when it comes on (#12).
