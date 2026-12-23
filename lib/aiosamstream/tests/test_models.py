@@ -47,6 +47,14 @@ def test_standby_and_missing_name() -> None:
     assert info.name == "Samsung TV"
 
 
+def test_mac_reported_as_none() -> None:
+    # A 2020 Q60T answers "wifiMac": "none" (#50).
+    info = DeviceInfo.from_api({"device": {"PowerState": "standby", "wifiMac": "none"}})
+
+    assert info.mac is None
+    assert info.power_on is False
+
+
 def test_frame_flag() -> None:
     frame = DeviceInfo.from_api({"device": {"FrameTVSupport": "true"}})
     assert frame.frame_tv is True

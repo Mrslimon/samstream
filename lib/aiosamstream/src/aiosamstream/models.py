@@ -24,6 +24,15 @@ def _text(value: object) -> str | None:
     return html.unescape(str(value))
 
 
+def _mac(value: object) -> str | None:
+    """Return the MAC, or None when the TV reports a placeholder such as "none"."""
+    text = _text(value)
+    try:
+        return normalize_mac(text) if text else None
+    except ValueError:
+        return None
+
+
 @dataclass(frozen=True, slots=True)
 class AppStatus:
     """What `GET /api/v2/applications/<id>` reports for an installed app."""
@@ -78,7 +87,6 @@ class DeviceInfo:
         raw_uuid = str(device.get("udn") or device.get("id") or data.get("id") or "")
         model_code = _text(device.get("model"))
         year_match = _MODEL_YEAR.match(model_code or "")
-        mac = _text(device.get("wifiMac"))
         power_state = device.get("PowerState")
         return cls(
             uuid=raw_uuid.removeprefix("uuid:"),
@@ -88,7 +96,7 @@ class DeviceInfo:
             year=2000 + int(year_match.group(1)) if year_match else None,
             os=_text(device.get("OS")),
             firmware=_text(device.get("firmwareVersion")),
-            mac=normalize_mac(mac) if mac else None,
+            mac=_mac(device.get("wifiMac")),
             ip=_text(device.get("ip")),
             network_type=_text(device.get("networkType")),
             power_on=None if power_state is None else power_state == "on",
