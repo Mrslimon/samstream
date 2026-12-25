@@ -88,7 +88,7 @@ async def test_unknown_power_still_requires_upnp(
 
 @pytest.mark.parametrize("power", [True, False, None])
 async def test_ocf_skips_rest_only_when_power_confirmed(
-    setup_entry: MockConfigEntry, mock_tv: MagicMock, power: bool | None
+    setup_entry: MockConfigEntry, mock_tv: MagicMock, *, power: bool | None
 ) -> None:
     coordinator = setup_entry.runtime_data.coordinator
     mock_tv.foreground_app.reset_mock()
