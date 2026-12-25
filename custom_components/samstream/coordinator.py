@@ -417,6 +417,8 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 f"{_cause_text(err)}; {await self._async_probe_ports()}",
                 started,
             )
+            if revision != self._power_revision and self.data is not None:
+                return self.data
             if previous is not None and previous.is_on:
                 _LOGGER.info("%s is off or unreachable", self.config_entry.title)
                 await self.tv.close()
@@ -425,21 +427,32 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
 
         is_on = info.power_on is not False
         self.note_contact("poll: on" if is_on else "poll: standby", None, started)
-        if not is_on:
-            return await self._async_standby(previous, info)
         if revision != self._power_revision and self.data is not None:
             return self.data
+        if not is_on:
+            return await self._async_standby(previous, info)
         self._async_note_sleep(off=False, info=info)
 
         # The REST power flag is explicit on modern TVs. Do not make an already
         # loaded entity wait for potentially very slow UPnP/SDB/app requests.
         # Older TVs still need the UPnP check below to distinguish standby.
         # Do not publish during first setup: no entities are listening yet.
-        if info.power_on is True and previous is not None and not previous.is_on:
-            self.data = SamstreamState(is_on=True, info=info)
+        woke = info.power_on is True and previous is not None and not previous.is_on
+        if woke:
+            self.data = self._with_ocf(SamstreamState(is_on=True, info=info))
             self.async_update_listeners()
 
         enrichment_started = time.monotonic()
+        # Read playback before the expensive app scan on wake. The health
+        # check prevents launching a notifier that is already running.
+        playback = await self.async_current_playback() if woke else None
+        if revision != self._power_revision and self.data is not None:
+            return self.data
+        if woke:
+            self._async_check_notifier(
+                SamstreamState(is_on=True, info=info, playback=playback)
+            )
+        early_playback_done = time.monotonic()
         volume: int | None = None
         muted: bool | None = None
         try:
@@ -458,8 +471,12 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 # TV that never gave a volume (sound on a receiver) does not (#43).
                 return await self._async_standby(previous, info)
 
+        if revision != self._power_revision and self.data is not None:
+            return self.data
         volume_done = time.monotonic()
         await self._async_scan_apps()
+        if revision != self._power_revision and self.data is not None:
+            return self.data
         scan_done = time.monotonic()
         app_id = app_name = None
         # OCF already takes precedence over REST in _with_ocf. If it reports
@@ -479,6 +496,8 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 if foreground is not None:
                     app_id = foreground.app_id
                     app_name = self.apps.get(foreground.app_id, foreground.name)
+        if revision != self._power_revision and self.data is not None:
+            return self.data
         foreground_done = time.monotonic()
         playback = await self.async_current_playback()
         playback_done = time.monotonic()
@@ -486,10 +505,12 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         ip_channel = await self._async_ip_channel(ip_input)
         finished = time.monotonic()
         _LOGGER.debug(
-            "TV refresh timings: power %.3fs, volume %.3fs, app scan %.3fs, "
-            "foreground %.3fs, playback %.3fs, IP control %.3fs",
+            "TV refresh timings: power %.3fs, early playback %.3fs, "
+            "volume %.3fs, app scan %.3fs, foreground %.3fs, playback %.3fs, "
+            "IP control %.3fs",
             enrichment_started - started,
-            volume_done - enrichment_started,
+            early_playback_done - enrichment_started,
+            volume_done - early_playback_done,
             scan_done - volume_done,
             foreground_done - scan_done,
             playback_done - foreground_done,
