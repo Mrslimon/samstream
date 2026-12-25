@@ -523,9 +523,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         except SamstreamError:
             return False
         if info.power_on is False:
-            self.coordinator.async_set_updated_data(
-                replace(self.coordinator.data, is_on=False, volume=None, muted=None)
-            )
+            self.coordinator.async_mark_off()
             return True
         full_off = (
             self.coordinator.config_entry.options.get(CONF_FRAME_POWER, "art") == "off"
@@ -564,9 +562,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             return
         await self._async_call(self._power_off())
         # The TV keeps answering for a few seconds while it shuts down.
-        self.coordinator.async_set_updated_data(
-            replace(self.coordinator.data, is_on=False, volume=None, muted=None)
-        )
+        self.coordinator.async_mark_off()
 
     async def async_set_volume_level(self, volume: float) -> None:
         """Exact volume through UPnP."""
@@ -2026,9 +2022,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             for _ in range(OFF_WAIT_SECONDS):
                 await asyncio.sleep(1)
                 if not await tv.is_on():
-                    self.coordinator.async_set_updated_data(
-                        replace(self.coordinator.data, is_on=False)
-                    )
+                    self.coordinator.async_mark_off()
                     return
         _LOGGER.warning("%s did not go back to standby", self.entity_id)
 
