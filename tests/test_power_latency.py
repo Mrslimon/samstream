@@ -133,3 +133,58 @@ async def test_notifier_starts_before_slow_app_scan(
         finally:
             release.set()
             await task
+
+
+@pytest.mark.parametrize("ocf_wins", [True, False])
+async def test_wake_foreground_races_late_ocf(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    *,
+    ocf_wins: bool,
+) -> None:
+    coordinator = setup_entry.runtime_data.coordinator
+    mock_tv.device_info.return_value = replace(TV_INFO, power_on=False)
+    await coordinator.async_refresh()
+
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    cancelled = asyncio.Event()
+    reported = OcfTvState(power=False)
+    device = MagicMock(ping_changed=False)
+
+    async def slow_foreground(*args: object, **kwargs: object) -> None:
+        entered.set()
+        try:
+            await release.wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    mock_tv.foreground_app.side_effect = slow_foreground
+    mock_tv.device_info.return_value = TV_INFO
+    with (
+        patch.object(coordinator, "ocf_device", device),
+        patch.object(coordinator, "ocf_state", side_effect=lambda: reported),
+    ):
+        task = asyncio.create_task(coordinator.async_refresh())
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=5)
+            assert hass.states.get(TV).state == "on"
+            if ocf_wins:
+                # A power-only report must not stop the search.
+                reported = OcfTvState(power=True)
+                coordinator.async_ocf_updated(device)
+                # The input arrives after the REST scan has already begun.
+                reported = OcfTvState(power=True, content_input="dtv")
+                coordinator.async_ocf_updated(device)
+            else:
+                release.set()
+            await asyncio.wait_for(task, timeout=5)
+            assert cancelled.is_set() == ocf_wins
+            assert hass.states.get(TV).state == "on"
+        finally:
+            release.set()
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)

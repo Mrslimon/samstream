@@ -212,6 +212,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self._apps_scanned_at: float | None = None
         # The TV's connection to HA's local OCF cloud, when local control is on.
         self.ocf_device: CloudDevice | None = None
+        self._ocf_foreground_changed = asyncio.Event()
         # Local control leaves a sleeping 2020/2021 Frame alone (#12).
         self._off_polls = 0
         self._sleeping = False
@@ -490,7 +491,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         if revision != self._power_revision and self.data is not None:
             return self.data
         scan_done = time.monotonic()
-        app_id, app_name = await self._async_read_foreground(previous)
+        app_id, app_name = await self._async_read_foreground(previous, woke=woke)
         if revision != self._power_revision and self.data is not None:
             return self.data
         foreground_done = time.monotonic()
@@ -525,10 +526,8 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             )
         )
 
-    async def _async_read_foreground(
-        self, previous: SamstreamState | None
-    ) -> tuple[str | None, str | None]:
-        """Skip the REST sweep when fresh OCF already identifies the input."""
+    def _ocf_foreground(self) -> tuple[str | None, str | None] | None:
+        """Return a known foreground from fresh OCF, or None if still unknown."""
         ocf = self.ocf_state()
         if (
             ocf is not None
@@ -540,6 +539,45 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 app_id = self._store_app_id(ocf)
                 return app_id, self.apps.get(app_id) or ocf.content_title or app_id
             return None, None
+        return None
+
+    async def _async_wait_ocf_foreground(self) -> tuple[str | None, str | None]:
+        """Wait for a usable input report, ignoring incomplete power updates."""
+        while True:
+            self._ocf_foreground_changed.clear()
+            if (known := self._ocf_foreground()) is not None:
+                return known
+            await self._ocf_foreground_changed.wait()
+
+    async def _async_read_foreground(
+        self, previous: SamstreamState | None, *, woke: bool = False
+    ) -> tuple[str | None, str | None]:
+        """Prefer OCF, including an input report arriving during a wake sweep."""
+        if (known := self._ocf_foreground()) is not None:
+            return known
+        if not woke or self.ocf_device is None:
+            return await self._async_read_foreground_rest(previous)
+
+        # The TV can report its input seconds after REST power becomes available.
+        # Race that report against the existing full sweep, rather than delaying
+        # TVs with no OCF response or continuing to occupy REST slots needlessly.
+        rest = asyncio.create_task(self._async_read_foreground_rest(previous))
+        ocf = asyncio.create_task(self._async_wait_ocf_foreground())
+        try:
+            done, _ = await asyncio.wait(
+                (rest, ocf), return_when=asyncio.FIRST_COMPLETED
+            )
+            return ocf.result() if ocf in done else rest.result()
+        finally:
+            for task in (rest, ocf):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(rest, ocf, return_exceptions=True)
+
+    async def _async_read_foreground_rest(
+        self, previous: SamstreamState | None
+    ) -> tuple[str | None, str | None]:
+        """Retain the complete foreground search when OCF does not answer."""
         try:
             foreground = await self._async_foreground(previous)
         except SamstreamError as err:
@@ -901,6 +939,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         """
         self._async_save_profile(_device)
         reported = self.ocf_state()
+        self._ocf_foreground_changed.set()
         if (
             reported is not None
             and reported.power is False
