@@ -435,7 +435,7 @@
       "ip_control_unreachable": "The TV did not accept the connection. Check that it is on and that IP Remote is turned on. Some models do not have it.",
       "ip_control_timeout": "Nobody selected Allow on the TV in time, or the TV is in Art Mode.",
       "ip_control_refused": "The TV did not allow it. Check that it is on, not in Art Mode, and select Allow.",
-      "invalid_tv_url": "Enter an address like https://ha.example.com:8443, with nothing after it."
+      "invalid_tv_url": "Enter an https address: the host name and, if needed, the port, with nothing after it."
     },
     "progress": {
       "samsung_sign_in": "On a computer on your network that has a browser and Node.js, run:\n\n`{command}`\n\nIt opens the Samsung sign-in page. Sign in with your Samsung account; this screen continues by itself. The code works once and expires in 10 minutes.",
