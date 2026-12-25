@@ -471,6 +471,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         """Wake from standby, or Wake-on-LAN when the TV is unreachable."""
         coordinator = self.coordinator
         coordinator.note_contact("command: turn on")
+        coordinator.async_prepare_wake()
         await self._async_call(
             coordinator.tv.power_on(
                 coordinator.config_entry.data.get(CONF_MAC), coordinator.wol_target
