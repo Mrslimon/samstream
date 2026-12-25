@@ -19,6 +19,10 @@ const TRIM_AFTER_SECONDS = 15;
 const OLD_MAX_LAG_SECONDS = 4;
 // A full buffer: how much played video still stays while making room.
 const FULL_KEEP_BACK_SECONDS = 1;
+// Tizen 2.x can leave its clock standing while data keeps arriving. This far
+// behind the newest video for two checks in a row, the stream is opened again.
+const STALL_CHECK_MS = 5_000;
+const STALL_LAG_SECONDS = 15;
 
 export function supportedCodecs(
   isTypeSupported: (type: string) => boolean,
@@ -66,6 +70,7 @@ export class MsePlayer implements StreamPlayer {
   private bytes = 0;
   private statsTimer: ReturnType<typeof setInterval> | undefined;
   private onPlaying: (() => void) | undefined;
+  private stallTimer: ReturnType<typeof setInterval> | undefined;
   // Set while a stream with sound has not shown yet: opens it again without.
   private withoutSound: (() => void) | undefined;
   private readonly oldTizen = isTizen2(navigator.userAgent);
@@ -90,6 +95,7 @@ export class MsePlayer implements StreamPlayer {
     this.video.style.display = "block";
     this.video.muted = !withAudio;
     this.startStats();
+    if (this.oldTizen) this.watchForStall(() => this.play(url, lowLatency, withAudio));
     this.withoutSound = withAudio ? () => this.play(url, lowLatency, false) : undefined;
 
     let shown = false;
@@ -146,6 +152,8 @@ export class MsePlayer implements StreamPlayer {
   stop(): void {
     clearInterval(this.statsTimer);
     this.statsTimer = undefined;
+    clearInterval(this.stallTimer);
+    this.stallTimer = undefined;
     this.bytes = 0;
     this.withoutSound = undefined;
     if (this.onPlaying) this.video.removeEventListener("playing", this.onPlaying);
@@ -172,6 +180,18 @@ export class MsePlayer implements StreamPlayer {
 
   setFit(mode: FitMode): void {
     this.video.style.objectFit = mode;
+  }
+
+  private watchForStall(reopen: () => void): void {
+    let late = 0;
+    this.stallTimer = setInterval(() => {
+      const ranges = this.video.buffered;
+      const lag = ranges.length > 0 ? ranges.end(ranges.length - 1) - this.video.currentTime : 0;
+      late = lag > STALL_LAG_SECONDS ? late + 1 : 0;
+      if (late < 2) return;
+      this.callbacks.onStatus(`stalled ${lag.toFixed(0)} s behind, opening the stream again`);
+      reopen();
+    }, STALL_CHECK_MS);
   }
 
   /** Spike diagnostics: is data arriving, is it buffered, is the clock moving? */

@@ -2,6 +2,17 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b22 (2026-12-25, beta)
+
+### 📺 Older TVs: shown as off while on, and camera freezes
+
+If you have a 2015 or 2016 TV, press **Install Samstream app** once on it after updating: the camera change needs TV app 0.17.8.
+
+- **Fixed:** A TV that reports no power state was shown as off while on when it refused the volume request, for example with its sound on a receiver (#43, thanks @ksleontiev).
+- **Changed:** On 2015 and 2016 TVs a camera stream that falls 15 seconds behind is opened again. Not yet tried on such a TV (#43).
+- **Changed:** When reading the TV's settings times out, the error now says that this read causes the TV's permission prompt. The prompt itself can still appear (#45).
+- **Help:** Install errors and the troubleshooting page now mention NAT rules between networks or VLANs (#53, thanks @marcoeloy).
+
 ## 0.5.1b21 (2026-12-24, beta)
 
 ### 🔘 Close the camera after its button

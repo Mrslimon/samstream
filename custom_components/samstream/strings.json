@@ -685,7 +685,7 @@
       "message": "Cannot play this media item: {error}"
     },
     "sdb_restart_needed": {
-      "message": "{name} has Developer Mode on for {ha_host}, but it does not accept app installs yet. Restart the TV: hold the power button until the Samsung logo appears, then try again."
+      "message": "{name} has Developer Mode on for {ha_host}, but it does not accept app installs yet. Restart the TV: hold the power button until the Samsung logo appears, then try again. If the TV is on another network or VLAN, make sure no NAT rule changes Home Assistant's address on the way to it."
     },
     "sdb_host_reversed": {
       "message": "{name} has Developer Mode set to {developer_host}: Home Assistant's address {ha_host} backwards. See Settings → Repairs."
@@ -1165,7 +1165,7 @@
     },
     "developer_restart": {
       "title": "Restart {name} to finish Developer Mode",
-      "description": "Developer Mode on {name} is on and points at Home Assistant (**{ha_host}**), but the TV does not accept app installs yet. Samsung TVs start this only after a full restart, once Developer Mode or its host was changed.\n\n1. Hold the power button on the TV's remote until the TV turns off and the Samsung logo appears (a short press only puts it in standby).\n2. Wait until the TV has started.\n3. Run the install again; this message disappears once it works.\n\nOn **The Frame** the power button switches Art Mode instead: unplug the TV (or its One Connect box) for 30 seconds instead. Do the same if holding the button does not help.\n\nIf it still fails after a restart, check that nothing blocks port 26101 between this server and the TV."
+      "description": "Developer Mode on {name} is on and points at Home Assistant (**{ha_host}**), but the TV does not accept app installs yet. Samsung TVs start this only after a full restart, once Developer Mode or its host was changed.\n\n1. Hold the power button on the TV's remote until the TV turns off and the Samsung logo appears (a short press only puts it in standby).\n2. Wait until the TV has started.\n3. Run the install again; this message disappears once it works.\n\nOn **The Frame** the power button switches Art Mode instead: unplug the TV (or its One Connect box) for 30 seconds instead. Do the same if holding the button does not help.\n\nIf it still fails after a restart, check that nothing blocks port 26101 between this server and the TV. If they are on different networks or VLANs, also make sure no NAT rule changes this server's address: the TV accepts only **{ha_host}**."
     },
     "developer_reversed": {
       "title": "Developer Mode address is reversed on {name}",

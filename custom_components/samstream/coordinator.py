@@ -48,6 +48,7 @@ from .const import (
     CONF_SCAN_INTERVAL,
     CONF_SOURCES_UNANSWERED,
     CONF_TV_SECRET,
+    CONF_VOLUME_ANSWERED,
     CONF_WOL_TARGET,
     DOMAIN,
     ISSUE_IP_CONTROL,
@@ -419,12 +420,17 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         try:
             volume = await self.tv.rendering.get_volume()
             muted = await self.tv.rendering.get_mute()
+            self._async_note_volume_answered()
         except SamstreamError as err:
             _LOGGER.debug("No UPnP volume from %s: %s", self.config_entry.title, err)
-            if info.power_on is None:
+            if info.power_on is None and (
+                isinstance(err, SamstreamConnectionError)
+                or self.config_entry.data.get(CONF_VOLUME_ANSWERED)
+            ):
                 # A TV that reports no power state (older than 2018) stays on the
                 # network in standby; its UPnP volume service answers only while
-                # the screen is on, so no answer means off (#32).
+                # the screen is on, so no answer means off (#32). A refusal from a
+                # TV that never gave a volume (sound on a receiver) does not (#43).
                 return await self._async_standby(previous, info)
 
         await self._async_scan_apps()
@@ -450,6 +456,15 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 ip_channel=await self._async_ip_channel(ip_input),
             )
         )
+
+    @callback
+    def _async_note_volume_answered(self) -> None:
+        """Remember that this TV's volume service works while the TV is on."""
+        entry = self.config_entry
+        if not entry.data.get(CONF_VOLUME_ANSWERED):
+            self.hass.config_entries.async_update_entry(
+                entry, data={**entry.data, CONF_VOLUME_ANSWERED: True}
+            )
 
     async def _async_ip_input(self) -> str | None:
         """Read the input over IP Control, without ever holding up the poll."""

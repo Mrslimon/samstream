@@ -86,3 +86,25 @@ describe("camera sound", () => {
     mse.stop();
   });
 });
+
+describe("a clock that stands still on Tizen 2", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("opens the stream again after two late checks", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0)" });
+    const { video, mse } = player();
+    Object.defineProperty(video, "buffered", {
+      value: { length: 1, start: () => 0, end: () => 60 },
+    });
+    mse.play("ws://ha/stream");
+    vi.advanceTimersByTime(5_000);
+    expect(Socket.opened).toHaveLength(1);
+    vi.advanceTimersByTime(5_000);
+    expect(Socket.opened).toHaveLength(2);
+    mse.stop();
+  });
+});

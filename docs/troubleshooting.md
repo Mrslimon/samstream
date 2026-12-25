@@ -36,6 +36,11 @@
 - **"Developer Mode needed" keeps showing:** the host IP in the TV's Developer Mode screen
   must match Home Assistant's LAN address exactly, and the TV needs a full restart after
   changing it. The repair card spells out the IP, reversed for right-to-left menus.
+- **Install or app signing says the TV does not accept installs, even after a restart:** with
+  the TV on another network or VLAN, a source NAT rule on the router can replace Home
+  Assistant's address with the router's. The TV accepts only the Developer Mode host IP, so
+  exempt Home Assistant's traffic to the TV on port `26101` from NAT. Thanks to marcoeloy for
+  finding this (#53).
 - **`install failed: 118`, or a newly added TV won't install:** sign in again under
   **Configure → App signing → Sign in with Samsung**. A certificate only covers the TVs it was
   issued for. On a 2017 or 2018 TV, if it still fails, attach the TV log from the Home Assistant

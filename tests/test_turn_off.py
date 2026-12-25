@@ -4,7 +4,7 @@ from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from aiosamstream import SamstreamError, SamstreamTimeoutError
+from aiosamstream import SamstreamConnectionError, SamstreamError, SamstreamTimeoutError
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -72,7 +72,28 @@ async def test_no_power_state_and_no_upnp_means_off(
 ) -> None:
     """An older TV reports no power state: no UPnP answer means standby (#32)."""
     mock_tv.device_info = AsyncMock(return_value=replace(TV_INFO, power_on=None))
-    mock_tv.rendering.get_volume = AsyncMock(side_effect=SamstreamError("none"))
+    mock_tv.rendering.get_volume = AsyncMock(
+        side_effect=SamstreamConnectionError("none")
+    )
     await hass.config_entries.async_setup(mock_entry.entry_id)
     await hass.async_block_till_done()
     assert mock_entry.runtime_data.coordinator.data.is_on is False
+
+
+async def test_no_power_state_and_a_refused_volume_means_on(
+    hass: HomeAssistant, mock_tv: MagicMock, mock_entry: MockConfigEntry
+) -> None:
+    """Sound on a receiver: the TV refuses GetVolume while it is on (#43)."""
+    mock_tv.device_info = AsyncMock(return_value=replace(TV_INFO, power_on=None))
+    mock_tv.rendering.get_volume = AsyncMock(side_effect=SamstreamError("failed"))
+    await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = mock_entry.runtime_data.coordinator
+    assert coordinator.data.is_on is True
+
+    mock_tv.rendering.get_volume.side_effect = None
+    mock_tv.rendering.get_volume.return_value = 10
+    await coordinator.async_refresh()
+    mock_tv.rendering.get_volume.side_effect = SamstreamError("failed")
+    await coordinator.async_refresh()
+    assert coordinator.data.is_on is False

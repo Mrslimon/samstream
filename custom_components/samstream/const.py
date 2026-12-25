@@ -30,6 +30,7 @@ CONF_THEME: Final = "theme"
 # Install newer bundled TV apps by themselves (when the TV is on and idle).
 CONF_AUTO_UPDATE: Final = "auto_update"
 CONF_INPUT_NAMES: Final = "input_names"  # read the TV's input names by itself
+CONF_VOLUME_ANSWERED: Final = "volume_answered"  # UPnP volume has worked once
 # How often the TV never answered that read (entry data, so restarts keep it).
 CONF_SOURCES_UNANSWERED: Final = "sources_unanswered"
 # Press Play on the app Samstream interrupted when going back to it.

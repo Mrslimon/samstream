@@ -413,7 +413,10 @@ class SettingsChannel:
             _LOGGER.debug(
                 "Settings channel on %s timed out; events seen: %s", self._host, seen
             )
-            msg = f"The settings channel on {self._host} never became ready"
+            msg = (
+                f"The settings channel on {self._host} never became ready. If the TV "
+                "asked you to allow Samstream, this read caused it"
+            )
             raise SamstreamTimeoutError(msg) from err
 
     def _report_token(self, frame: dict[str, Any]) -> None:
