@@ -361,7 +361,10 @@ async def test_channel_shows_with_local_control_on_but_not_connected(
         (OcfTvState(power=True, content_input="webapp"), False),
         (
             OcfTvState(
-                power=False, content_input="dtv", input_source="dtv", channel_number="49"
+                power=False,
+                content_input="dtv",
+                input_source="dtv",
+                channel_number="49",
             ),
             False,
         ),
