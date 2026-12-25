@@ -10,6 +10,8 @@ from aiosamstream.ocf import OcfTvState
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.samstream.const import CONF_TV_SECRET
+
 from .conftest import TV_INFO
 
 TV = "media_player.65_neo_qled_8k"
@@ -102,8 +104,6 @@ async def test_notifier_starts_before_slow_app_scan(
     no_notifier: dict[str, AsyncMock],
     hass: HomeAssistant,
 ) -> None:
-    from custom_components.samstream.const import CONF_TV_SECRET  # noqa: PLC0415
-
     coordinator = setup_entry.runtime_data.coordinator
     mock_tv.device_info.return_value = replace(TV_INFO, power_on=False)
     await coordinator.async_refresh()
@@ -118,7 +118,7 @@ async def test_notifier_starts_before_slow_app_scan(
         entered.set()
         await release.wait()
 
-    async def start(*args: object) -> bool:
+    def start(*args: object) -> bool:
         started.set()
         return True
 
