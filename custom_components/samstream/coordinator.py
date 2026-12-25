@@ -176,22 +176,22 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self, hass: HomeAssistant, entry: SamstreamConfigEntry, tv: SamsungTV
     ) -> None:
         """Poll `tv` for `entry`."""
+        interval = timedelta(
+            seconds=entry.options.get(
+                CONF_SCAN_INTERVAL, SCAN_INTERVAL.total_seconds()
+            )
+        )
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
             name=DOMAIN,
-            update_interval=timedelta(
-                seconds=entry.options.get(
-                    CONF_SCAN_INTERVAL, SCAN_INTERVAL.total_seconds()
-                )
-            ),
+            update_interval=interval,
         )
         self.tv = tv
         # A power-off action must not be overwritten by an older in-flight poll.
         self._power_revision = 0
-        assert self.update_interval is not None
-        self._normal_update_interval = self.update_interval
+        self._normal_update_interval = interval
         self._unreachable_polls = 0
         self._wake_poll_until = 0.0
         self.ip_control: IpControl | None = None
