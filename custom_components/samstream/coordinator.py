@@ -181,6 +181,8 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             ),
         )
         self.tv = tv
+        # A power-off action must not be overwritten by an older in-flight poll.
+        self._power_revision = 0
         self.ip_control: IpControl | None = None
         if entry.options.get(CONF_IP_CONTROL) and entry.data.get(CONF_IP_CONTROL_TOKEN):
             self.ip_control = IpControl(
@@ -242,10 +244,21 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
 
     async def _async_update_data(self) -> SamstreamState:
         previous = self.data
+        revision = self._power_revision
         state = await self._async_read_tv()
+        if revision != self._power_revision and self.data is not None:
+            return self.data
         self._async_check_notifier(state)
         self._async_check_sources(state, previous)
         return state
+
+    @callback
+    def async_mark_off(self) -> None:
+        """Publish a confirmed or requested off state and invalidate older polls."""
+        self._power_revision += 1
+        self.async_set_updated_data(
+            replace(self.data, is_on=False, volume=None, muted=None)
+        )
 
     @callback
     def _async_check_sources(
@@ -394,6 +407,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
 
     async def _async_read_tv(self) -> SamstreamState:
         previous = self.data
+        revision = self._power_revision
         started = time.monotonic()
         try:
             info = await self.tv.device_info()
@@ -413,8 +427,19 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self.note_contact("poll: on" if is_on else "poll: standby", None, started)
         if not is_on:
             return await self._async_standby(previous, info)
+        if revision != self._power_revision and self.data is not None:
+            return self.data
         self._async_note_sleep(off=False, info=info)
 
+        # The REST power flag is explicit on modern TVs. Do not make an already
+        # loaded entity wait for potentially very slow UPnP/SDB/app requests.
+        # Older TVs still need the UPnP check below to distinguish standby.
+        # Do not publish during first setup: no entities are listening yet.
+        if info.power_on is True and previous is not None and not previous.is_on:
+            self.data = SamstreamState(is_on=True, info=info)
+            self.async_update_listeners()
+
+        enrichment_started = time.monotonic()
         volume: int | None = None
         muted: bool | None = None
         try:
@@ -433,16 +458,43 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 # TV that never gave a volume (sound on a receiver) does not (#43).
                 return await self._async_standby(previous, info)
 
+        volume_done = time.monotonic()
         await self._async_scan_apps()
+        scan_done = time.monotonic()
         app_id = app_name = None
-        try:
-            foreground = await self._async_foreground(previous)
-        except SamstreamError as err:
-            _LOGGER.debug("No app status from %s: %s", self.config_entry.title, err)
-        else:
-            if foreground is not None:
-                app_id = foreground.app_id
-                app_name = self.apps.get(foreground.app_id, foreground.name)
+        # OCF already takes precedence over REST in _with_ocf. If it reports
+        # an explicit input while on, asking every installed app is redundant.
+        ocf = self.ocf_state()
+        if not (
+            ocf is not None
+            and ocf.power is True
+            and ocf.content_input
+            and (ocf.content_input != "webapp" or ocf.app_id)
+        ):
+            try:
+                foreground = await self._async_foreground(previous)
+            except SamstreamError as err:
+                _LOGGER.debug("No app status from %s: %s", self.config_entry.title, err)
+            else:
+                if foreground is not None:
+                    app_id = foreground.app_id
+                    app_name = self.apps.get(foreground.app_id, foreground.name)
+        foreground_done = time.monotonic()
+        playback = await self.async_current_playback()
+        playback_done = time.monotonic()
+        ip_input = await self._async_ip_input()
+        ip_channel = await self._async_ip_channel(ip_input)
+        finished = time.monotonic()
+        _LOGGER.debug(
+            "TV refresh timings: power %.3fs, volume %.3fs, app scan %.3fs, "
+            "foreground %.3fs, playback %.3fs, IP control %.3fs",
+            enrichment_started - started,
+            volume_done - enrichment_started,
+            scan_done - volume_done,
+            foreground_done - scan_done,
+            playback_done - foreground_done,
+            finished - playback_done,
+        )
         return self._with_ocf(
             SamstreamState(
                 is_on=True,
@@ -451,9 +503,9 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 info=info,
                 app_id=app_id,
                 app_name=app_name,
-                playback=await self.async_current_playback(),
-                ip_input=(ip_input := await self._async_ip_input()),
-                ip_channel=await self._async_ip_channel(ip_input),
+                playback=playback,
+                ip_input=ip_input,
+                ip_channel=ip_channel,
             )
         )
 
