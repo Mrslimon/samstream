@@ -2,6 +2,20 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b25 (2026-12-25, beta)
+
+### 🤫 Silent helper app, to try on a Frame that does not wake (#12)
+
+- **New:** **Silent helper app** under the TV app settings, off by default. The helper app on the TV is started only to show a camera box or a notification and is told to quit afterwards, so nothing of it stays running. Playing or paused is not reported while it is on. Not yet tried on a real TV, and not proven to fix #12 (thanks @MichelM-HA).
+
+## 0.5.1b24 (2026-12-25, beta)
+
+### 🔘 Corner button when Home Assistant cannot be reached
+
+After updating, press **Install Samstream app** once on each TV: the fix needs TV app 0.17.9.
+
+- **Fixed:** Pressing OK on the corner box when the TV could not reach Home Assistant opened the Samstream welcome screen instead of staying on what was playing (#58, thanks @mtchecker). The box now stays, without its button, and closes on its own. Not yet tried on a real TV.
+
 ## 0.5.1b23 (2026-12-25, beta)
 
 ### 🔒 HTTPS for the TV only

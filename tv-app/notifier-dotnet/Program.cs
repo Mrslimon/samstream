@@ -361,7 +361,7 @@ namespace Notifier
                     TryRespond(ctx, 409, "no window of its own on this TV");
                     return;
                 }
-                _actions.Enqueue(() => _camera.OfferButton(label, url));
+                _actions.Enqueue(() => _camera.OfferButton(label, url, work => _actions.Enqueue(work)));
             }
             else if (path == "/camera/message")
             {

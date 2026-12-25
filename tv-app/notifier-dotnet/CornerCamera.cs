@@ -79,6 +79,7 @@ namespace Notifier
         // The button on the box, while the box holds the remote for it.
         private TextLabel _button;
         private string _buttonUrl;
+        private Action<Action> _post;
         private DateTime _buttonArmed;
 
         public static bool KnownSize(string size) => Sizes.ContainsKey(size);
@@ -233,8 +234,9 @@ namespace Notifier
 
         // Experimental. While the button shows, the box holds the remote: OK
         // tells Home Assistant (which opens the camera full screen), Back closes
-        // the box. Nothing is confirmed or unlocked from here.
-        public void OfferButton(string label, string url)
+        // the box. Nothing is confirmed or unlocked from here. `post` runs work
+        // on the main loop.
+        public void OfferButton(string label, string url, Action<Action> post)
         {
             var window = _window;
             if (window == null || window == Window.Instance || _box == null || _button != null)
@@ -242,6 +244,7 @@ namespace Notifier
                 return;
             }
             _buttonUrl = url;
+            _post = post;
             // A key pressed while the box was appearing is not an answer to it.
             _buttonArmed = DateTime.UtcNow.AddSeconds(1);
             _button = Label(Color.White);
@@ -270,9 +273,26 @@ namespace Notifier
             string key = e.Key.KeyPressedName;
             if (key == "Return")
             {
+                // The window stays until Home Assistant takes the press: closing
+                // it here, with no answer to follow, left the Samstream welcome
+                // screen up instead of what was playing (#58).
                 string url = _buttonUrl;
-                Close();
-                new Thread(() => Press(url)) { IsBackground = true }.Start();
+                var pressed = _box;
+                var post = _post;
+                DropButton();
+                new Thread(() =>
+                {
+                    if (Press(url))
+                    {
+                        post(() =>
+                        {
+                            if (ReferenceEquals(_box, pressed))
+                            {
+                                Close();
+                            }
+                        });
+                    }
+                }) { IsBackground = true }.Start();
             }
             else if (key == "XF86Back" || key == "Escape")
             {
@@ -280,7 +300,27 @@ namespace Notifier
             }
         }
 
-        private static void Press(string url)
+        // Give the remote back and take the button off; the picture stays.
+        private void DropButton()
+        {
+            if (_button == null)
+            {
+                return;
+            }
+            var held = _window;
+            if (held != null)
+            {
+                held.KeyEvent -= OnKey;
+                Try("release keys", () => held.SetAcceptFocus(false));
+            }
+            _box?.Remove(_button);
+            _button.Dispose();
+            _button = null;
+            _buttonUrl = null;
+            _post = null;
+        }
+
+        private static bool Press(string url)
         {
             try
             {
@@ -289,30 +329,20 @@ namespace Notifier
                     .GetAwaiter().GetResult())
                 {
                     response.EnsureSuccessStatusCode();
+                    return true;
                 }
             }
             catch (Exception ex)
             {
                 Log.Error(Tag, "BUTTON_FAIL " + ex.GetType().Name + ": " + ex.Message);
+                return false;
             }
         }
 
         public void Close()
         {
             // Give the remote back before the window goes.
-            if (_button != null)
-            {
-                var held = _window;
-                if (held != null)
-                {
-                    held.KeyEvent -= OnKey;
-                    Try("release keys", () => held.SetAcceptFocus(false));
-                }
-                _box?.Remove(_button);
-                _button.Dispose();
-                _button = null;
-                _buttonUrl = null;
-            }
+            DropButton();
             _stop?.Cancel();
             _stop = null;
             _draw?.Stop();

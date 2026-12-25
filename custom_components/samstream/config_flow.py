@@ -105,6 +105,7 @@ from .const import (
     CONF_OCF_SECURE_PORT,
     CONF_OCF_TOKEN,
     CONF_OCF_WELCOME,
+    CONF_QUIET_NOTIFIER,
     CONF_RESUME,
     CONF_SCAN_INTERVAL,
     CONF_TEXT_POSITION,
@@ -1254,6 +1255,10 @@ class SamstreamOptionsFlow(_LocalControlSteps, _IpControlSteps, OptionsFlow):
                     ): bool,
                     vol.Required(
                         CONF_INPUT_NAMES, default=options.get(CONF_INPUT_NAMES, True)
+                    ): bool,
+                    vol.Required(
+                        CONF_QUIET_NOTIFIER,
+                        default=options.get(CONF_QUIET_NOTIFIER, False),
                     ): bool,
                 }
             ),

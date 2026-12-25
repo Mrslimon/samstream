@@ -471,7 +471,6 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         """Wake from standby, or Wake-on-LAN when the TV is unreachable."""
         coordinator = self.coordinator
         coordinator.note_contact("command: turn on")
-        coordinator.async_prepare_wake()
         await self._async_call(
             coordinator.tv.power_on(
                 coordinator.config_entry.data.get(CONF_MAC), coordinator.wol_target
@@ -1436,6 +1435,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         """
         entry = self.coordinator.config_entry
         secret = ensure_tv_secret(self.hass, entry)
+        await self.coordinator.async_wake_notifier()
         if image and image_size != "thumbnail":
             options = entry.options
             seconds = duration or options.get(

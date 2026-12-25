@@ -52,6 +52,12 @@ _HEALTH_TIMEOUT = aiohttp.ClientTimeout(total=3)
 # Asked on every poll, so a silent TV must not hold the poll up.
 _PLAYBACK_TIMEOUT = aiohttp.ClientTimeout(total=2)
 PLAYBACK_STATES = ("playing", "paused", "none")
+# Until when each TV's notifier is showing something (event loop time), for the
+# silent helper option: it is told to quit once that has passed.
+_IN_USE: dict[str, float] = {}
+_SHOWS = ("/camera", "/camera/image", "/notify")
+_MIN_IN_USE = 30
+_AFTER_BOX = 10
 # The corner camera request's fields, in the order the notifier signs them.
 CAMERA_FIELDS = (
     "corner",
@@ -212,11 +218,32 @@ def signed_image_url(
     )
 
 
+def _note_use(hass: HomeAssistant, host: str, url: URL) -> None:
+    """Remember that the TV was just given something to show."""
+    if url.path not in _SHOWS:
+        return
+    seconds = float(url.query.get("seconds") or 0)
+    until = hass.loop.time() + max(seconds + _AFTER_BOX, _MIN_IN_USE)
+    _IN_USE[host] = max(until, _IN_USE.get(host, 0.0))
+
+
+def notifier_in_use(hass: HomeAssistant, host: str) -> bool | None:
+    """Return True while showing something, False when done, None if never used."""
+    until = _IN_USE.get(host)
+    return None if until is None else hass.loop.time() < until
+
+
+def forget_notifier_use(host: str) -> None:
+    """Drop what is remembered once the helper was told to quit."""
+    _IN_USE.pop(host, None)
+
+
 async def _async_camera_post(hass: HomeAssistant, host: str, url: URL) -> bool:
     session = async_get_clientsession(hass)
     try:
         async with session.post(url, timeout=_TIMEOUT) as resp:
             if resp.status == HTTPStatus.OK:
+                _note_use(hass, host, url)
                 return True
             _LOGGER.debug(
                 "Notifier on %s refused %s: HTTP %s", host, url.path, resp.status
@@ -358,6 +385,7 @@ async def async_post_native(  # noqa: PLR0913 - one argument per notification fi
     try:
         async with session.get(url, timeout=_TIMEOUT) as resp:
             if resp.status == HTTPStatus.OK:
+                _note_use(hass, host, url)
                 return True
             _LOGGER.debug("Notifier on %s refused the post: HTTP %s", host, resp.status)
             return False

@@ -56,6 +56,7 @@ async def test_options_step_defaults_and_save(
         "resume_playback": True,
         "auto_update": True,
         "input_names": True,
+        "quiet_notifier": False,
     }
 
     result = await hass.config_entries.options.async_configure(

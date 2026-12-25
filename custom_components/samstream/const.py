@@ -37,6 +37,8 @@ CONF_VOLUME_ANSWERED: Final = "volume_answered"  # UPnP volume has worked once
 CONF_SOURCES_UNANSWERED: Final = "sources_unanswered"
 # Press Play on the app Samstream interrupted when going back to it.
 CONF_RESUME: Final = "resume_playback"
+# Keep the TV helper app (the notifier) off except while it shows something (#12).
+CONF_QUIET_NOTIFIER: Final = "quiet_notifier"
 # The Frame: what turning it off does ("art": Art Mode, "off": fully off).
 CONF_FRAME_POWER: Final = "frame_power"
 # Voice bridge: a per-TV webhook whose text goes through HA Assist.

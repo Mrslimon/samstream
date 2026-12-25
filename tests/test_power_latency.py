@@ -2,7 +2,6 @@
 
 import asyncio
 from dataclasses import replace
-from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -189,54 +188,6 @@ async def test_wake_foreground_races_late_ocf(
             if not task.done():
                 task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-
-
-async def test_unreachable_standby_backs_off_and_wake_resets(
-    setup_entry: MockConfigEntry, mock_tv: MagicMock, hass: HomeAssistant
-) -> None:
-    coordinator = setup_entry.runtime_data.coordinator
-    interval = coordinator.update_interval
-    mock_tv.device_info.return_value = replace(TV_INFO, power_on=False)
-    await coordinator.async_refresh()
-    mock_tv.device_info.side_effect = SamstreamConnectionError("offline")
-    with patch.object(
-        coordinator, "_async_probe_ports", AsyncMock(return_value="timeout")
-    ):
-        for _ in range(3):
-            await coordinator.async_refresh()
-        assert coordinator.update_interval == max(interval, timedelta(seconds=15))
-        for _ in range(3):
-            await coordinator.async_refresh()
-        assert coordinator.update_interval == max(interval, timedelta(seconds=30))
-
-        await hass.services.async_call(
-            "media_player", "turn_on", {"entity_id": TV}, blocking=True
-        )
-        assert coordinator.update_interval == interval
-        for _ in range(6):
-            await coordinator.async_refresh()
-        assert coordinator.update_interval == interval
-    mock_tv.device_info.side_effect = None
-    await coordinator.async_refresh()
-    assert coordinator.update_interval == interval
-
-
-async def test_responsive_standby_restores_normal_interval(
-    setup_entry: MockConfigEntry, mock_tv: MagicMock
-) -> None:
-    coordinator = setup_entry.runtime_data.coordinator
-    interval = coordinator.update_interval
-    mock_tv.device_info.side_effect = SamstreamConnectionError("offline")
-    with patch.object(
-        coordinator, "_async_probe_ports", AsyncMock(return_value="timeout")
-    ):
-        for _ in range(6):
-            await coordinator.async_refresh()
-    assert coordinator.update_interval == max(interval, timedelta(seconds=30))
-    mock_tv.device_info.side_effect = None
-    mock_tv.device_info.return_value = replace(TV_INFO, power_on=False)
-    await coordinator.async_refresh()
-    assert coordinator.update_interval == interval
 
 
 @pytest.mark.parametrize("connected", [True, False])

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ipaddress
 import json
 import logging
@@ -45,6 +46,7 @@ from .const import (
     CONF_OCF_PING_CHANGED,
     CONF_OCF_PROFILE,
     CONF_OCF_SLEEP,
+    CONF_QUIET_NOTIFIER,
     CONF_SCAN_INTERVAL,
     CONF_SOURCES_UNANSWERED,
     CONF_TV_SECRET,
@@ -58,7 +60,6 @@ from .const import (
     PLAYBACK_INTERVAL,
     SCAN_INTERVAL,
     TV_HOME_APP,
-    TV_PLUS_APP,
 )
 from .installer import async_list_apps, async_start_notifier
 from .logos import async_app_logos
@@ -67,6 +68,8 @@ from .notifier import (
     async_notifier_alive,
     async_playback,
     async_quit_notifier,
+    forget_notifier_use,
+    notifier_in_use,
 )
 from .ocf import async_get_service as async_get_ocf_service
 
@@ -78,8 +81,6 @@ _LOGGER = logging.getLogger(__name__)
 # IP Control is a second way to ask: a short wait, and a pause after a silence.
 IP_CONTROL_POLL_TIMEOUT = 3
 IP_CONTROL_RETRY = 60
-# When OCF supplies the current input and channel, only check IP Remote health.
-IP_CONTROL_HEALTH_INTERVAL = 60.0
 
 # A TV that has not named its inputs is asked again after this long, but only a
 # few times in a row: every ask can put an "Allow" pop-up on a TV that has lost its
@@ -92,10 +93,6 @@ CONTACT_LOG_SIZE = 400
 # no answer: refused means its network is up, a timeout means nothing answers.
 PROBE_PORTS = (8001, 8002)
 PROBE_TIMEOUT = 2.0
-# A silent TV need not be probed every few seconds all night. Explicit wake
-# requests and an OCF power-on report temporarily restore the normal cadence.
-OFFLINE_POLL_STEPS = ((6, 30), (3, 15))
-WAKE_POLL_SECONDS = 120.0
 
 # Polls in a row that find the TV in standby or silent before local control leaves it
 # alone (#12); one is enough when the TV itself reported power off.
@@ -167,6 +164,10 @@ def default_wol_target(host: str) -> str:
     return str(ipaddress.IPv4Network(f"{address}/24", strict=False).broadcast_address)
 
 
+# How long a silent helper app gets to come up before something is shown.
+NOTIFIER_WAKE_SECONDS = 6
+
+
 class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
     """An unreachable TV is simply off, so updates never fail."""
 
@@ -176,22 +177,20 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self, hass: HomeAssistant, entry: SamstreamConfigEntry, tv: SamsungTV
     ) -> None:
         """Poll `tv` for `entry`."""
-        interval = timedelta(
-            seconds=entry.options.get(CONF_SCAN_INTERVAL, SCAN_INTERVAL.total_seconds())
-        )
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
             name=DOMAIN,
-            update_interval=interval,
+            update_interval=timedelta(
+                seconds=entry.options.get(
+                    CONF_SCAN_INTERVAL, SCAN_INTERVAL.total_seconds()
+                )
+            ),
         )
         self.tv = tv
         # A power-off action must not be overwritten by an older in-flight poll.
         self._power_revision = 0
-        self._normal_update_interval = interval
-        self._unreachable_polls = 0
-        self._wake_poll_until = 0.0
         self.ip_control: IpControl | None = None
         if entry.options.get(CONF_IP_CONTROL) and entry.data.get(CONF_IP_CONTROL_TOKEN):
             self.ip_control = IpControl(
@@ -202,7 +201,6 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             )
         self._ip_rejected = False
         self._ip_next_try = 0.0
-        self._ip_health_due: float | None = None
         # The TV answered the last IP Control request (the IP control sensor).
         self.ip_answered = False
         # What Samstream did with this TV, newest last, for Download diagnostics:
@@ -416,30 +414,6 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             "notifier: stopped for standby" if stopped else "notifier: not stopped"
         )
 
-    @callback
-    def async_prepare_wake(self) -> None:
-        """Restore normal polling before an explicit or reported wake."""
-        self._wake_poll_until = time.monotonic() + WAKE_POLL_SECONDS
-        self._unreachable_polls = 0
-        self.update_interval = self._normal_update_interval
-
-    @callback
-    def _async_note_reachability(self, *, reachable: bool) -> None:
-        """Slow repeated network failures, never ordinary responsive standby."""
-        if reachable:
-            self._unreachable_polls = 0
-            self.update_interval = self._normal_update_interval
-            return
-        self._unreachable_polls += 1
-        if time.monotonic() < self._wake_poll_until:
-            return
-        for failures, seconds in OFFLINE_POLL_STEPS:
-            if self._unreachable_polls >= failures:
-                self.update_interval = max(
-                    self._normal_update_interval, timedelta(seconds=seconds)
-                )
-                return
-
     async def _async_read_tv(self) -> SamstreamState:
         previous = self.data
         revision = self._power_revision
@@ -457,7 +431,6 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             if previous is not None and previous.is_on:
                 _LOGGER.info("%s is off or unreachable", self.config_entry.title)
                 await self.tv.close()
-            self._async_note_reachability(reachable=False)
             self._async_note_sleep(off=True, info=previous.info if previous else None)
             return SamstreamState(is_on=False, info=previous.info if previous else None)
 
@@ -465,7 +438,6 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self.note_contact("poll: on" if is_on else "poll: standby", None, started)
         if revision != self._power_revision and self.data is not None:
             return self.data
-        self._async_note_reachability(reachable=True)
         if not is_on:
             return await self._async_standby(previous, info)
         self._async_note_sleep(off=False, info=info)
@@ -497,7 +469,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         playback = await self.async_current_playback() if woke else None
         if revision != self._power_revision and self.data is not None:
             return self.data
-        if woke:
+        if woke and not self.quiet_notifier:
             self._async_check_notifier(
                 SamstreamState(is_on=True, info=info, playback=playback)
             )
@@ -533,7 +505,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         foreground_done = time.monotonic()
         playback = await self.async_current_playback()
         playback_done = time.monotonic()
-        ip_input, ip_channel = await self._async_read_ip_state(woke=woke)
+        ip_input, ip_channel = await self._async_read_ip_state()
         finished = time.monotonic()
         _LOGGER.debug(
             "TV refresh timings: power %.3fs, early playback %.3fs, "
@@ -634,41 +606,23 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 entry, data={**entry.data, CONF_VOLUME_ANSWERED: True}
             )
 
-    def _ocf_covers_ip_state(self) -> bool:
-        """Whether fresh OCF already supplies the input and any tuner channel."""
+    async def _async_read_ip_state(self) -> tuple[str | None, str | None]:
+        """Use IP Remote only when local control cannot identify the input."""
         ocf = self.ocf_state()
-        if ocf is None or ocf.power is not True:
-            return False
-        if ocf.content_input == "webapp" and ocf.app_id:
-            # TV Plus can still need IP Control's tuner channel.
-            return self._store_app_id(ocf) != TV_PLUS_APP
-        if not ocf.input_source:
-            return False
-        if ocf.content_input == "dtv":
-            return bool(ocf.channel_number)
-        return ocf.content_input == "hdmi"
-
-    async def _async_read_ip_state(
-        self, *, woke: bool
-    ) -> tuple[str | None, str | None]:
-        """Use IP Remote for missing state, and occasionally check its health."""
-        if not self._ocf_covers_ip_state():
-            # A partial or stale OCF report must never delay the fallback.
-            self._ip_health_due = None
-            ip_input = await self._async_ip_input()
-            return ip_input, await self._async_ip_channel(ip_input)
-
-        # The IP Control sensor continues to describe the last real IP reply,
-        # not OCF's health. Keep a periodic input-only check (and token repair),
-        # but do not spend the first wake poll asking for information we have.
-        now = time.monotonic()
-        if woke or self._ip_health_due is None:
-            self._ip_health_due = now + IP_CONTROL_HEALTH_INTERVAL
-        elif now >= self._ip_health_due:
-            self._ip_health_due = now + IP_CONTROL_HEALTH_INTERVAL
-            await self._async_ip_input()
-        # Do not publish cached IP input/channel data from an earlier source.
-        return None, None
+        device = self.ocf_device
+        if (
+            device is not None
+            and device.connected
+            and ocf is not None
+            and ocf.power is True
+            and (ocf.content_input or ocf.input_source)
+        ):
+            # Local control is authoritative. Do not query IP Remote just to
+            # check its health or fill fields this model does not report.
+            # Never retain an IP input/channel from an earlier source.
+            return None, None
+        ip_input = await self._async_ip_input()
+        return ip_input, await self._async_ip_channel(ip_input)
 
     async def _async_ip_input(self) -> str | None:
         """Read the input over IP Control, without ever holding up the poll."""
@@ -751,7 +705,8 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         """Playing or paused right now (fresh check); None when unknown."""
         # No secret yet means nothing of ours on the TV could answer.
         secret = self.config_entry.data.get(CONF_TV_SECRET)
-        if not secret:
+        # A silent helper app is not running to be asked.
+        if not secret or self.quiet_notifier:
             return None
         return await async_playback(
             self.hass, self.config_entry.data[CONF_HOST], str(secret)
@@ -802,6 +757,9 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         Standby and app updates stop it, and nothing on the TV starts it again
         until Samstream opens; playing or paused would stay unknown till then.
         """
+        if self.quiet_notifier:
+            self._async_quiet_notifier(state)
+            return
         if not state.is_on or state.playback is not None:
             self._async_reset_notifier_retry()
             return
@@ -816,6 +774,49 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self.config_entry.async_create_background_task(
             self.hass, self._async_start_missing_notifier(), f"{DOMAIN}_notifier"
         )
+
+    @property
+    def quiet_notifier(self) -> bool:
+        """Whether the helper app is kept off except while it shows something."""
+        return bool(self.config_entry.options.get(CONF_QUIET_NOTIFIER, False))
+
+    @callback
+    def _async_quiet_notifier(self, state: SamstreamState) -> None:
+        """Tell a helper app that has nothing on screen to quit (#12).
+
+        Opening Samstream on the TV starts it too, so a TV that is on is asked on
+        every poll; a sleeping one only once, after something was shown on it.
+        """
+        host = self.config_entry.data[CONF_HOST]
+        secret = self.config_entry.data.get(CONF_TV_SECRET)
+        used = notifier_in_use(self.hass, host)
+        if not secret or used or not (state.is_on or used is False):
+            return
+        forget_notifier_use(host)
+        self.config_entry.async_create_background_task(
+            self.hass,
+            self._async_quit_idle_notifier(str(secret)),
+            f"{DOMAIN}_notifier_quiet",
+        )
+
+    async def _async_quit_idle_notifier(self, secret: str) -> None:
+        host = self.config_entry.data[CONF_HOST]
+        if await async_quit_notifier(self.hass, host, secret):
+            self.note_contact("notifier: stopped, silent helper")
+
+    async def async_wake_notifier(self) -> None:
+        """Start a silent helper app before giving it something to show."""
+        host = self.config_entry.data[CONF_HOST]
+        if not self.quiet_notifier or await async_notifier_alive(self.hass, host):
+            return
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(NOTIFIER_WAKE_SECONDS):
+                if await async_start_notifier(self.hass, self.config_entry):
+                    # The timeout above ends the wait for one that never comes up.
+                    for _ in range(NOTIFIER_WAKE_SECONDS * 2):
+                        if await async_notifier_alive(self.hass, host):
+                            return
+                        await asyncio.sleep(0.5)
 
     @callback
     def _async_reset_notifier_retry(self) -> None:
@@ -1009,9 +1010,9 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         reports every few seconds, so the power check would never run.
         """
         self._async_save_profile(_device)
-        # A new OCF connection may inherit power=False from the previous
-        # session and skip subscriptions. If REST has already confirmed on,
-        # register immediately, even while the media poll is still running.
+        # A connection made during wake can inherit power=False and skip its
+        # OBSERVE reads. Once REST confirmed on, register them immediately,
+        # even while a foreground sweep is running. resume() is idempotent.
         if (
             _device.connected
             and not self._sleeping
@@ -1019,7 +1020,6 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             and self.data.is_on
             and self.data.info is not None
             and self.data.info.power_on is True
-            and _device.state.power is not True
         ):
             _device.resume()
         reported = self.ocf_state()
@@ -1040,8 +1040,6 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             and reported.power != self.data.is_on
         ):
             # On/off is only learned by polling; the TV just told us it changed.
-            if reported.power:
-                self.async_prepare_wake()
             self.hass.async_create_task(self.async_request_refresh())
         if self.data is None or not self.data.is_on:
             return

@@ -71,6 +71,7 @@ class SamstreamNotify(SamstreamEntity, NotifyEntity):
         host = entry.data.get(CONF_HOST)
         if host:
             secret = ensure_tv_secret(self.hass, entry)
+            await self.coordinator.async_wake_notifier()
             if await async_post_native(
                 self.hass, host, secret, title or "Samstream", message
             ):
