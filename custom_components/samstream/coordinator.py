@@ -190,6 +190,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self.tv = tv
         # A power-off action must not be overwritten by an older in-flight poll.
         self._power_revision = 0
+        assert self.update_interval is not None
         self._normal_update_interval = self.update_interval
         self._unreachable_polls = 0
         self._wake_poll_until = 0.0
