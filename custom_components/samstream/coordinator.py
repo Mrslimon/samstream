@@ -58,6 +58,7 @@ from .const import (
     PLAYBACK_INTERVAL,
     SCAN_INTERVAL,
     TV_HOME_APP,
+    TV_PLUS_APP,
 )
 from .installer import async_list_apps, async_start_notifier
 from .logos import async_app_logos
@@ -77,6 +78,8 @@ _LOGGER = logging.getLogger(__name__)
 # IP Control is a second way to ask: a short wait, and a pause after a silence.
 IP_CONTROL_POLL_TIMEOUT = 3
 IP_CONTROL_RETRY = 60
+# When OCF supplies the current input and channel, only check IP Remote health.
+IP_CONTROL_HEALTH_INTERVAL = 60.0
 
 # A TV that has not named its inputs is asked again after this long, but only a
 # few times in a row: every ask can put an "Allow" pop-up on a TV that has lost its
@@ -193,6 +196,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             )
         self._ip_rejected = False
         self._ip_next_try = 0.0
+        self._ip_health_due: float | None = None
         # The TV answered the last IP Control request (the IP control sensor).
         self.ip_answered = False
         # What Samstream did with this TV, newest last, for Download diagnostics:
@@ -497,8 +501,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         foreground_done = time.monotonic()
         playback = await self.async_current_playback()
         playback_done = time.monotonic()
-        ip_input = await self._async_ip_input()
-        ip_channel = await self._async_ip_channel(ip_input)
+        ip_input, ip_channel = await self._async_read_ip_state(woke=woke)
         finished = time.monotonic()
         _LOGGER.debug(
             "TV refresh timings: power %.3fs, early playback %.3fs, "
@@ -598,6 +601,42 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             self.hass.config_entries.async_update_entry(
                 entry, data={**entry.data, CONF_VOLUME_ANSWERED: True}
             )
+
+    def _ocf_covers_ip_state(self) -> bool:
+        """Whether fresh OCF already supplies the input and any tuner channel."""
+        ocf = self.ocf_state()
+        if ocf is None or ocf.power is not True:
+            return False
+        if ocf.content_input == "webapp" and ocf.app_id:
+            # TV Plus can still need IP Control's tuner channel.
+            return self._store_app_id(ocf) != TV_PLUS_APP
+        if not ocf.input_source:
+            return False
+        if ocf.content_input == "dtv":
+            return bool(ocf.channel_number)
+        return ocf.content_input == "hdmi"
+
+    async def _async_read_ip_state(
+        self, *, woke: bool
+    ) -> tuple[str | None, str | None]:
+        """Use IP Remote for missing state, and occasionally check its health."""
+        if not self._ocf_covers_ip_state():
+            # A partial or stale OCF report must never delay the fallback.
+            self._ip_health_due = None
+            ip_input = await self._async_ip_input()
+            return ip_input, await self._async_ip_channel(ip_input)
+
+        # The IP Control sensor continues to describe the last real IP reply,
+        # not OCF's health. Keep a periodic input-only check (and token repair),
+        # but do not spend the first wake poll asking for information we have.
+        now = time.monotonic()
+        if woke or self._ip_health_due is None:
+            self._ip_health_due = now + IP_CONTROL_HEALTH_INTERVAL
+        elif now >= self._ip_health_due:
+            self._ip_health_due = now + IP_CONTROL_HEALTH_INTERVAL
+            await self._async_ip_input()
+        # Do not publish cached IP input/channel data from an earlier source.
+        return None, None
 
     async def _async_ip_input(self) -> str | None:
         """Read the input over IP Control, without ever holding up the poll."""
