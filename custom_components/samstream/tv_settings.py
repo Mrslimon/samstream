@@ -19,7 +19,7 @@ from aiohttp import web
 from homeassistant.components.camera import async_get_stream_source
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
-from homeassistant.helpers.network import NoURLAvailableError, get_url
+from homeassistant.helpers.network import NoURLAvailableError
 
 from .const import (
     CONF_CAMERAS,
@@ -32,6 +32,7 @@ from .const import (
 )
 from .stream_relay import async_publish_stream, camera_input_options, tv_stream_url
 from .tv_peer import async_from_tv
+from .tv_url import tv_base_url
 
 if TYPE_CHECKING:
     from . import SamstreamConfigEntry
@@ -111,7 +112,7 @@ def package_settings(
 ) -> dict[str, object]:
     """Build `samstream.json`: HA URL, TV secret, current settings (event loop)."""
     try:
-        ha_url = get_url(hass, allow_external=False, allow_cloud=False)
+        ha_url = tv_base_url(hass, entry)
     except NoURLAvailableError:
         ha_url = ""
     return {

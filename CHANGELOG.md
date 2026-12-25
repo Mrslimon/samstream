@@ -2,6 +2,14 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b23 (2026-12-25, beta)
+
+### 🔒 HTTPS for the TV only
+
+No TV app update; press **Install Samstream app** only after setting the new address.
+
+- **New:** **Configure → Network → TV address (HTTPS)** gives the TV app an HTTPS address of its own, so the camera and its button can be encrypted while Home Assistant stays on HTTP for everything else (#58, thanks @mtchecker). You provide the reverse proxy and certificate: see [HTTPS for the TV only](https://github.com/Mrslimon/samstream/blob/main/docs/features.md#https-for-the-tv-only). Not yet tried on a real TV.
+
 ## 0.5.1b22 (2026-12-25, beta)
 
 ### 📺 Older TVs: shown as off while on, and camera freezes

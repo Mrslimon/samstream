@@ -3,10 +3,13 @@
 The TV routes (`/api/samstream/tv/...` and the corner picture) carry no Home
 Assistant login: the TV app has none. Besides the per-TV secret, each request
 must come from the TV's own address, read from the TCP connection itself.
-Forwarded headers (`X-Forwarded-For` and the like) are never read, and neither
-is `request.remote`, which Home Assistant rewrites from them when it trusts a
-proxy. A request that reached Home Assistant through a proxy, NAT or a remote
-access tunnel therefore never passes, even with the right secret.
+Forwarded headers (`X-Forwarded-For` and the like) are never read here, and a
+request that reached Home Assistant through a proxy, NAT or a remote access
+tunnel is refused, even with the right secret.
+
+The one exception (#58): the TV was given an HTTPS address of its own. Then
+`request.remote` counts, which Home Assistant rewrites only for a proxy listed
+in its `trusted_proxies`, and only when that proxy says the TV used HTTPS.
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ from aiohttp import web
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN
+from .const import CONF_TV_URL, DOMAIN
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -102,8 +105,16 @@ async def async_from_tv(
     """
     host = str(entry.data.get(CONF_HOST, "")).strip()
     peer = peer_address(request)
-    if peer is not None and host and peer in await _tv_addresses(hass, host):
-        return True
+    if peer is not None and host:
+        addresses = await _tv_addresses(hass, host)
+        if peer in addresses:
+            return True
+        if (
+            entry.options.get(CONF_TV_URL)
+            and request.secure
+            and normalize_address(request.remote or "") in addresses
+        ):
+            return True
     _warn_refused(hass, entry, host, peer)
     return False
 

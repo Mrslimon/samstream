@@ -28,6 +28,7 @@
   Home Assistant's **internal URL** (Settings → System → Network) to Home Assistant's own IPv4
   address and port, let the TV connect to it without NAT, and give a Home Assistant container
   host networking. The log line names the address the request came from.
+  The one proxy that works is the one set up for [HTTPS for the TV only](features.md#https-for-the-tv-only).
 
 **Install and setup**
 

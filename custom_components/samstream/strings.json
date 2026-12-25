@@ -193,12 +193,14 @@
         "data": {
           "hdmi_no_space": "HDMI inputs without a space (HDMI1)",
           "wol_target": "Wake-on-LAN address",
-          "scan_interval": "TV check interval"
+          "scan_interval": "TV check interval",
+          "tv_url": "TV address (HTTPS)"
         },
         "data_description": {
           "hdmi_no_space": "Name the inputs HDMI1, HDMI2 and so on, as some TVs do, instead of HDMI 1, HDMI 2. Either spelling still works when you choose a source.",
           "wol_target": "IPv4 broadcast address of the TV's network, or the TV's own IP.",
-          "scan_interval": "How often Home Assistant asks the TV (seconds, 3 to 300). Lower is quicker but busier; the default is 10."
+          "scan_interval": "How often Home Assistant asks the TV (seconds, 3 to 300). Lower is quicker but busier; the default is 10.",
+          "tv_url": "Optional. An https:// address that only the TV app uses, for your own reverse proxy with a certificate the TV trusts. Samstream makes no certificates and runs no HTTPS server. Leave empty to use the internal URL. After changing it, press Install Samstream app."
         }
       },
       "init": {
@@ -432,7 +434,8 @@
       "no_address": "Home Assistant does not know its own address on your network yet. Set it in Settings → System → Network, then try again.",
       "ip_control_unreachable": "The TV did not accept the connection. Check that it is on and that IP Remote is turned on. Some models do not have it.",
       "ip_control_timeout": "Nobody selected Allow on the TV in time, or the TV is in Art Mode.",
-      "ip_control_refused": "The TV did not allow it. Check that it is on, not in Art Mode, and select Allow."
+      "ip_control_refused": "The TV did not allow it. Check that it is on, not in Art Mode, and select Allow.",
+      "invalid_tv_url": "Enter an address like https://ha.example.com:8443, with nothing after it."
     },
     "progress": {
       "samsung_sign_in": "On a computer on your network that has a browser and Node.js, run:\n\n`{command}`\n\nIt opens the Samsung sign-in page. Sign in with your Samsung account; this screen continues by itself. The code works once and expires in 10 minutes.",

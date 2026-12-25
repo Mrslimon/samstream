@@ -112,6 +112,7 @@ from .const import (
     CONF_THEME,
     CONF_TOKEN,
     CONF_TV_CORNER,
+    CONF_TV_URL,
     CONF_VOICE,
     CONF_VOICE_SHOW,
     CONF_VOICE_WEBHOOK,
@@ -160,6 +161,7 @@ from .signin import (
     helper_command,
     start_sign_in,
 )
+from .tv_url import parse_tv_url
 from .validation import vol
 from .voice import voice_webhook_url
 
@@ -1271,15 +1273,21 @@ class SamstreamOptionsFlow(_LocalControlSteps, _IpControlSteps, OptionsFlow):
             else:
                 if target == self.config_entry.data[CONF_HOST]:
                     errors[CONF_WOL_TARGET] = "wol_target_is_tv"
+            typed = user_input.get(CONF_TV_URL, "").strip()
+            tv_url = parse_tv_url(typed) if typed else None
+            if typed and tv_url is None:
+                errors[CONF_TV_URL] = "invalid_tv_url"
             if not errors:
                 # Drop any stored extra-app IDs: Developer Mode lists every app.
                 options = {
                     key: value
                     for key, value in self.config_entry.options.items()
-                    if key not in (CONF_EXTRA_APPS, CONF_HDMI_NO_SPACE)
+                    if key not in (CONF_EXTRA_APPS, CONF_HDMI_NO_SPACE, CONF_TV_URL)
                 }
                 if user_input.get(CONF_HDMI_NO_SPACE):
                     options[CONF_HDMI_NO_SPACE] = True  # stored only when switched on
+                if tv_url:
+                    options[CONF_TV_URL] = tv_url
                 return self.async_create_entry(
                     data={
                         **options,
@@ -1317,6 +1325,15 @@ class SamstreamOptionsFlow(_LocalControlSteps, _IpControlSteps, OptionsFlow):
                             self.config_entry.options.get(CONF_HDMI_NO_SPACE, False)
                         ),
                     ): bool,
+                    # Suggested, not a default: emptying the field must clear it.
+                    vol.Optional(
+                        CONF_TV_URL,
+                        description={
+                            "suggested_value": self.config_entry.options.get(
+                                CONF_TV_URL, ""
+                            )
+                        },
+                    ): str,
                 }
             ),
             errors=errors,

@@ -17,6 +17,8 @@ CONF_TV_SECRET: Final = "tv_secret"
 CONF_DUID: Final = "duid"
 CONF_WOL_TARGET: Final = "wol_target"
 CONF_HA_URL: Final = "ha_url"
+# Optional HTTPS address only the TV app uses, through the user's own proxy.
+CONF_TV_URL: Final = "tv_url"
 CONF_EXTRA_APPS: Final = "extra_apps"
 # Fixed, ordered list of camera entity ids the TV app can flip between (Left/
 # Right) without an automation having played one first.

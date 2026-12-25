@@ -195,7 +195,8 @@ and that app may pause. TVs that cannot give the box its own window show the ful
 **HTTPS only**
 
 Add `button_https_only: true` to refuse the button unless the TV reaches Home Assistant over
-HTTPS. It needs an `https` internal URL served by Home Assistant itself (not a reverse proxy),
+HTTPS. It needs an `https` internal URL served by Home Assistant itself, or a
+[TV address](#https-for-the-tv-only),
 with a certificate the TV accepts. After changing the URL, press **Install Samstream app** again.
 
 **How it is protected**
@@ -212,10 +213,36 @@ with a certificate the TV accepts. After changing the URL, press **Install Samst
 
 - **Use a PIN for anything that opens your home.** Without one, anyone holding the remote can
   press the button.
-- The TV talks to Home Assistant over plain HTTP on your network. Someone who already controls
-  your network or your TV could read the key or the PIN.
+- Unless you set up HTTPS, the TV talks to Home Assistant over plain HTTP on your network.
+  Someone who already controls your network could read the key or the PIN.
 - Anyone who may run actions in your Home Assistant can show a button. Keep `entity_id` and
   `camera` in the event trigger, as above, and do not reuse an `action` name between doors.
+
+#### HTTPS for the TV only
+
+You can give the TV app an HTTPS address of its own and leave Home Assistant on HTTP for
+everything else (beta, not yet tried on a real TV). **You bring the HTTPS side:** Samstream
+makes no certificates and runs no HTTPS server, and we cannot help set up a proxy, a domain or
+a certificate.
+
+1. Run a reverse proxy on your network with a certificate your TV trusts (a self-signed one
+   will not work). It must pass WebSockets and send `X-Forwarded-For` and `X-Forwarded-Proto`.
+2. Tell Home Assistant to trust it, in `configuration.yaml`, then restart:
+
+   ```yaml
+   http:
+     use_x_forwarded_for: true
+     trusted_proxies:
+       - 192.168.1.20 # the proxy's address, nothing wider
+   ```
+
+3. Set **Configure → Network → TV address (HTTPS)** to the proxy's address, for example
+   `https://ha.example.com`.
+4. Press **Install Samstream app**, then add `button_https_only: true` to your action.
+
+The TV must reach the proxy without NAT, so Home Assistant still sees the TV's own address. The
+corner box keeps using the internal URL over HTTP; with `button_https_only`, nothing is
+accepted until the camera is full screen on HTTPS.
 
 ### 🚨 Full-screen messages you can rewrite while they are showing
 

@@ -128,6 +128,7 @@ from .tv_session import (
     signal_playing,
 )
 from .tv_settings import ensure_tv_secret, package_settings
+from .tv_url import tv_base_url
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -270,10 +271,10 @@ def _art_folder() -> BrowseMedia:
     )
 
 
-def _internal_url_is_https(hass: HomeAssistant) -> bool:
+def _tv_url_is_https(hass: HomeAssistant, entry: SamstreamConfigEntry) -> bool:
     """Tell whether the address the TV uses for Home Assistant is HTTPS."""
     try:
-        url = get_url(hass, allow_external=False, allow_cloud=False)
+        url = tv_base_url(hass, entry)
     except NoURLAvailableError:
         return False
     return urlsplit(url).scheme == "https"
@@ -1049,7 +1050,11 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             https_only=button_https_only,
             close=button_close,
         )
-        if spec and spec.https_only and not _internal_url_is_https(self.hass):
+        if (
+            spec
+            and spec.https_only
+            and not _tv_url_is_https(self.hass, self.coordinator.config_entry)
+        ):
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="button_needs_https"
             )

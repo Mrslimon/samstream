@@ -27,6 +27,7 @@ from custom_components.samstream.tv_settings import (
     ensure_tv_secret,
     package_settings,
 )
+from custom_components.samstream.tv_url import parse_tv_url
 
 from .conftest import client_is_the_tv
 from .test_app_signing import DUID, setup_for
@@ -295,3 +296,45 @@ async def test_installed_package_carries_settings(
     assert settings["tv_secret"] == setup_entry.data[CONF_TV_SECRET]
     # The settings file is covered by the signature like every other file.
     assert "samstream.json" in archive.read("author-signature.xml").decode()
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        (" https://ha.example.com:8443/ ", "https://ha.example.com:8443"),
+        ("https://192.168.1.20", "https://192.168.1.20"),
+        ("http://ha.example.com", None),
+        ("ha.example.com", None),
+        ("https://", None),
+        ("https://ha.example.com/lovelace", None),
+        ("https://user:pw@ha.example.com", None),
+        ("https://ha.example.com?a=1", None),
+        ("https://ha.example.com:99999", None),
+    ],
+)
+def test_tv_address_typed_by_the_user(typed: str, expected: str | None) -> None:
+    assert parse_tv_url(typed) == expected
+
+
+async def test_tv_address_is_saved_checked_and_cleared(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    async def submit(**extra: object) -> dict:
+        result = await hass.config_entries.options.async_init(setup_entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"next_step_id": "network"}
+        )
+        return await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {"wol_target": "192.168.1.255", "scan_interval": 10, **extra},
+        )
+
+    result = await submit(tv_url="http://ha.example.com")
+    assert result["errors"] == {"tv_url": "invalid_tv_url"}
+    await submit(tv_url="https://ha.example.com/")
+    await hass.async_block_till_done()
+    assert setup_entry.options["tv_url"] == "https://ha.example.com"
+    assert package_settings(hass, setup_entry)["ha_url"] == "https://ha.example.com"
+    await submit()
+    await hass.async_block_till_done()
+    assert "tv_url" not in setup_entry.options

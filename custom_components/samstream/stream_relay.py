@@ -61,7 +61,7 @@ from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.storage import Store
 
-from .const import CONF_CAMERA_SOUND, CONF_TV_SECRET, DOMAIN
+from .const import CONF_CAMERA_SOUND, CONF_TV_SECRET, CONF_TV_URL, DOMAIN
 from .tv_peer import async_from_tv
 
 if TYPE_CHECKING:
@@ -293,7 +293,10 @@ def _local_base(hass: HomeAssistant) -> ParseResult:
 
 def tv_stream_url(hass: HomeAssistant, entry: SamstreamConfigEntry, name: str) -> str:
     """WebSocket URL the TV app opens for a published stream."""
-    parsed = _local_base(hass)
+    if url := entry.options.get(CONF_TV_URL):
+        parsed = urlparse(url)
+    else:
+        parsed = _local_base(hass)
     scheme = "wss" if parsed.scheme == "https" else "ws"
     secret = entry.data[CONF_TV_SECRET]
     return f"{scheme}://{parsed.netloc}/api/samstream/tv/{secret}/stream/{name}"

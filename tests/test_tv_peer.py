@@ -24,7 +24,7 @@ from pytest_homeassistant_custom_component.common import (
 )
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
-from custom_components.samstream.const import CONF_TV_SECRET, DOMAIN
+from custom_components.samstream.const import CONF_TV_SECRET, CONF_TV_URL, DOMAIN
 from custom_components.samstream.stream_relay import (
     _PREVIEWS,
     CORNER_PREVIEW_GRACE,
@@ -283,6 +283,46 @@ async def test_trusted_proxy_cannot_speak_for_the_tv(
             response = await client.get(path, headers={"X-Forwarded-For": HOST})
             assert response.status == 404, path
     ffmpeg.assert_not_called()
+
+
+TV_URL = "https://ha.example.com"
+VIA_PROXY = {"X-Forwarded-For": HOST, "X-Forwarded-Proto": "https"}
+
+
+@pytest.mark.parametrize(
+    ("headers", "status"),
+    [
+        (VIA_PROXY, 200),
+        ({**VIA_PROXY, "X-Forwarded-Proto": "http"}, 404),
+        ({"X-Forwarded-For": HOST}, 404),
+        ({**VIA_PROXY, "X-Forwarded-For": "192.168.1.12"}, 404),
+        # Claimed by the client; the proxy appended the address it really saw.
+        ({**VIA_PROXY, "X-Forwarded-For": f"{HOST}, 192.168.1.12"}, 404),
+        ({}, 404),
+    ],
+)
+async def test_tv_address_lets_the_tv_in_through_a_trusted_proxy(
+    hass: HomeAssistant,
+    behind_a_trusted_proxy: MockConfigEntry,
+    hass_client_no_auth: ClientSessionGenerator,
+    headers: dict[str, str],
+    status: int,
+) -> None:
+    """With a TV address set, only HTTPS from the TV's own address gets in (#58)."""
+    hass.config_entries.async_update_entry(
+        behind_a_trusted_proxy, options={CONF_TV_URL: TV_URL}
+    )
+    await hass.async_block_till_done()
+    await play_full_screen(hass)
+    secret = behind_a_trusted_proxy.data[CONF_TV_SECRET]
+    client = await hass_client_no_auth()
+    response = await client.get(
+        f"/api/samstream/tv/{secret}/session?since=0", headers=headers
+    )
+    assert response.status == status
+    if status == 200:
+        url = (await response.json())["command"]["stream"]["url"]
+        assert url.startswith("wss://ha.example.com/api/samstream/tv/")
 
 
 # Corner picture addresses.
