@@ -432,14 +432,26 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         if not is_on:
             return await self._async_standby(previous, info)
         self._async_note_sleep(off=False, info=info)
+        return await self._async_enrich_tv(previous, info, revision, started)
 
+    async def _async_enrich_tv(
+        self,
+        previous: SamstreamState | None,
+        info: DeviceInfo,
+        revision: int,
+        started: float,
+    ) -> SamstreamState:
+        """Publish confirmed wake first, then read the optional media state."""
         # The REST power flag is explicit on modern TVs. Do not make an already
         # loaded entity wait for potentially very slow UPnP/SDB/app requests.
         # Older TVs still need the UPnP check below to distinguish standby.
         # Do not publish during first setup: no entities are listening yet.
         woke = info.power_on is True and previous is not None and not previous.is_on
         if woke:
-            self.data = self._with_ocf(SamstreamState(is_on=True, info=info))
+            self.data = SamstreamState(is_on=True, info=info)
+            ocf = self.ocf_state()
+            if ocf is not None and ocf.power is True:
+                self.data = self._with_ocf(self.data)
             self.async_update_listeners()
 
         enrichment_started = time.monotonic()
@@ -478,24 +490,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         if revision != self._power_revision and self.data is not None:
             return self.data
         scan_done = time.monotonic()
-        app_id = app_name = None
-        # OCF already takes precedence over REST in _with_ocf. If it reports
-        # an explicit input while on, asking every installed app is redundant.
-        ocf = self.ocf_state()
-        if not (
-            ocf is not None
-            and ocf.power is True
-            and ocf.content_input
-            and (ocf.content_input != "webapp" or ocf.app_id)
-        ):
-            try:
-                foreground = await self._async_foreground(previous)
-            except SamstreamError as err:
-                _LOGGER.debug("No app status from %s: %s", self.config_entry.title, err)
-            else:
-                if foreground is not None:
-                    app_id = foreground.app_id
-                    app_name = self.apps.get(foreground.app_id, foreground.name)
+        app_id, app_name = await self._async_read_foreground(previous)
         if revision != self._power_revision and self.data is not None:
             return self.data
         foreground_done = time.monotonic()
@@ -529,6 +524,33 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 ip_channel=ip_channel,
             )
         )
+
+    async def _async_read_foreground(
+        self, previous: SamstreamState | None
+    ) -> tuple[str | None, str | None]:
+        """Skip the REST sweep when fresh OCF already identifies the input."""
+        ocf = self.ocf_state()
+        if (
+            ocf is not None
+            and ocf.power is True
+            and ocf.content_input
+            and (ocf.content_input != "webapp" or ocf.app_id)
+        ):
+            if ocf.content_input == "webapp":
+                app_id = self._store_app_id(ocf)
+                return app_id, self.apps.get(app_id) or ocf.content_title or app_id
+            return None, None
+        try:
+            foreground = await self._async_foreground(previous)
+        except SamstreamError as err:
+            _LOGGER.debug("No app status from %s: %s", self.config_entry.title, err)
+        else:
+            if foreground is not None:
+                return (
+                    foreground.app_id,
+                    self.apps.get(foreground.app_id, foreground.name),
+                )
+        return None, None
 
     @callback
     def _async_note_volume_answered(self) -> None:
