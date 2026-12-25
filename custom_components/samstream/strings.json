@@ -261,12 +261,14 @@
           "theme": "Theme",
           "resume_playback": "Resume playback afterwards",
           "auto_update": "Install TV app updates automatically",
+          "quiet_notifier": "Silent helper app",
           "input_names": "Read the TV's input names automatically"
         },
         "data_description": {
           "language": "Automatic follows the TV's own language.",
           "theme": "Colors of the home screen; video always plays on black.",
           "auto_update": "When Home Assistant has a newer Samstream TV app (after an integration update), install it by itself the next time the TV is on and Samstream is not on screen.",
+          "quiet_notifier": "Keeps Samstream's helper app off the TV's memory except while it shows a camera box or notification. Playing or paused is then not reported, and a box takes a few seconds longer.",
           "input_names": "Turn off if the TV keeps asking you to allow Samstream. The Sources button still reads them.",
           "resume_playback": "When Samstream goes back to the app it interrupted, press Play so it continues. Home Assistant cannot see whether you had paused it with the TV's own remote; turn this off if that leaves apps playing that you had paused. Pauses made through Home Assistant are always kept.",
           "frame_power": "The Frame's Power key switches to Art Mode. Choose Fully off to make 'turn off' (and the camera's return) switch it off completely, like a long press on its remote."

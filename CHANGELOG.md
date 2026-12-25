@@ -2,6 +2,12 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.5.1b25 (2026-12-25, beta)
+
+### 🤫 Silent helper app, to try on a Frame that does not wake (#12)
+
+- **New:** **Silent helper app** under the TV app settings, off by default. The helper app on the TV is started only to show a camera box or a notification and is told to quit afterwards, so nothing of it stays running. Playing or paused is not reported while it is on. Not yet tried on a real TV, and not proven to fix #12 (thanks @MichelM-HA).
+
 ## 0.5.1b24 (2026-12-25, beta)
 
 ### 🔘 Corner button when Home Assistant cannot be reached

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ipaddress
 import json
 import logging
@@ -45,6 +46,7 @@ from .const import (
     CONF_OCF_PING_CHANGED,
     CONF_OCF_PROFILE,
     CONF_OCF_SLEEP,
+    CONF_QUIET_NOTIFIER,
     CONF_SCAN_INTERVAL,
     CONF_SOURCES_UNANSWERED,
     CONF_TV_SECRET,
@@ -66,6 +68,8 @@ from .notifier import (
     async_notifier_alive,
     async_playback,
     async_quit_notifier,
+    forget_notifier_use,
+    notifier_in_use,
 )
 from .ocf import async_get_service as async_get_ocf_service
 
@@ -158,6 +162,10 @@ def default_wol_target(host: str) -> str:
     except ValueError:
         return "255.255.255.255"
     return str(ipaddress.IPv4Network(f"{address}/24", strict=False).broadcast_address)
+
+
+# How long a silent helper app gets to come up before something is shown.
+NOTIFIER_WAKE_SECONDS = 6
 
 
 class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
@@ -547,7 +555,8 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         """Playing or paused right now (fresh check); None when unknown."""
         # No secret yet means nothing of ours on the TV could answer.
         secret = self.config_entry.data.get(CONF_TV_SECRET)
-        if not secret:
+        # A silent helper app is not running to be asked.
+        if not secret or self.quiet_notifier:
             return None
         return await async_playback(
             self.hass, self.config_entry.data[CONF_HOST], str(secret)
@@ -598,6 +607,9 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         Standby and app updates stop it, and nothing on the TV starts it again
         until Samstream opens; playing or paused would stay unknown till then.
         """
+        if self.quiet_notifier:
+            self._async_quiet_notifier(state)
+            return
         if not state.is_on or state.playback is not None:
             self._async_reset_notifier_retry()
             return
@@ -612,6 +624,49 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self.config_entry.async_create_background_task(
             self.hass, self._async_start_missing_notifier(), f"{DOMAIN}_notifier"
         )
+
+    @property
+    def quiet_notifier(self) -> bool:
+        """Whether the helper app is kept off except while it shows something."""
+        return bool(self.config_entry.options.get(CONF_QUIET_NOTIFIER, False))
+
+    @callback
+    def _async_quiet_notifier(self, state: SamstreamState) -> None:
+        """Tell a helper app that has nothing on screen to quit (#12).
+
+        Opening Samstream on the TV starts it too, so a TV that is on is asked on
+        every poll; a sleeping one only once, after something was shown on it.
+        """
+        host = self.config_entry.data[CONF_HOST]
+        secret = self.config_entry.data.get(CONF_TV_SECRET)
+        used = notifier_in_use(self.hass, host)
+        if not secret or used or not (state.is_on or used is False):
+            return
+        forget_notifier_use(host)
+        self.config_entry.async_create_background_task(
+            self.hass,
+            self._async_quit_idle_notifier(str(secret)),
+            f"{DOMAIN}_notifier_quiet",
+        )
+
+    async def _async_quit_idle_notifier(self, secret: str) -> None:
+        host = self.config_entry.data[CONF_HOST]
+        if await async_quit_notifier(self.hass, host, secret):
+            self.note_contact("notifier: stopped, silent helper")
+
+    async def async_wake_notifier(self) -> None:
+        """Start a silent helper app before giving it something to show."""
+        host = self.config_entry.data[CONF_HOST]
+        if not self.quiet_notifier or await async_notifier_alive(self.hass, host):
+            return
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(NOTIFIER_WAKE_SECONDS):
+                if await async_start_notifier(self.hass, self.config_entry):
+                    # The timeout above ends the wait for one that never comes up.
+                    for _ in range(NOTIFIER_WAKE_SECONDS * 2):
+                        if await async_notifier_alive(self.hass, host):
+                            return
+                        await asyncio.sleep(0.5)
 
     @callback
     def _async_reset_notifier_retry(self) -> None:

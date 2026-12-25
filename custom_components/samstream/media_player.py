@@ -1439,6 +1439,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         """
         entry = self.coordinator.config_entry
         secret = ensure_tv_secret(self.hass, entry)
+        await self.coordinator.async_wake_notifier()
         if image and image_size != "thumbnail":
             options = entry.options
             seconds = duration or options.get(
