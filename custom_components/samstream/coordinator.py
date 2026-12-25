@@ -177,9 +177,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
     ) -> None:
         """Poll `tv` for `entry`."""
         interval = timedelta(
-            seconds=entry.options.get(
-                CONF_SCAN_INTERVAL, SCAN_INTERVAL.total_seconds()
-            )
+            seconds=entry.options.get(CONF_SCAN_INTERVAL, SCAN_INTERVAL.total_seconds())
         )
         super().__init__(
             hass,
