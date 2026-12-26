@@ -1654,3 +1654,27 @@ async def test_diagnostics_show_the_journal_times_and_the_other_integrations(
     assert diagnostics["local_control"]["paused"] is False
     assert diagnostics["local_control"]["asleep"] is False
     assert diagnostics["local_control"]["cloud_agent_log"] is None
+
+
+async def test_live_tv_content_overrides_old_hdmi_input(
+    hass: HomeAssistant, ocf_entry: MockConfigEntry
+) -> None:
+    player = _entity(hass, "media_player", "media_player")
+    _report(ocf_entry, REPORT)
+    _report(
+        ocf_entry,
+        {
+            ocf_state.INPUT_SOURCE: {
+                **REPORT[ocf_state.INPUT_SOURCE],
+                f"{TV}currentMode": "HDMI1",
+            },
+            ocf_state.CONTENT_INFO: {f"{TV}input": "dtv", f"{TV}title": "News"},
+        },
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(player).attributes["source"] == "TV"
+    _report(ocf_entry, {ocf_state.CONTENT_INFO: {f"{TV}input": "hdmi"}})
+    await hass.async_block_till_done()
+    state = hass.states.get(player)
+    assert state.attributes["source"] == "HDMI 1"
+    assert "media_channel" not in state.attributes
