@@ -2,6 +2,11 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## Unreleased
+
+- **Fixed:** Publish confirmed TV power without waiting for slow foreground scans, prefer current OCF state over redundant IP Control polling, and resume local-control subscriptions on wake.
+- **Fixed:** Do not treat a new OCF connection as a fresh source report; request updated media information after input/app changes and avoid showing the previous HDMI source over a reported Live TV programme.
+
 ## 0.5.1b25 (2026-12-25, beta)
 
 ### 🤫 Silent helper app, to try on a Frame that does not wake (#12)

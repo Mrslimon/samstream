@@ -189,6 +189,8 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             ),
         )
         self.tv = tv
+        # A power-off action must not be overwritten by an older in-flight poll.
+        self._power_revision = 0
         self.ip_control: IpControl | None = None
         if entry.options.get(CONF_IP_CONTROL) and entry.data.get(CONF_IP_CONTROL_TOKEN):
             self.ip_control = IpControl(
@@ -218,6 +220,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self._apps_scanned_at: float | None = None
         # The TV's connection to HA's local OCF cloud, when local control is on.
         self.ocf_device: CloudDevice | None = None
+        self._ocf_foreground_changed = asyncio.Event()
         # Local control leaves a sleeping 2020/2021 Frame alone (#12).
         self._off_polls = 0
         self._sleeping = False
@@ -250,10 +253,21 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
 
     async def _async_update_data(self) -> SamstreamState:
         previous = self.data
+        revision = self._power_revision
         state = await self._async_read_tv()
+        if revision != self._power_revision and self.data is not None:
+            return self.data
         self._async_check_notifier(state)
         self._async_check_sources(state, previous)
         return state
+
+    @callback
+    def async_mark_off(self) -> None:
+        """Publish a confirmed or requested off state and invalidate older polls."""
+        self._power_revision += 1
+        self.async_set_updated_data(
+            replace(self.data, is_on=False, volume=None, muted=None)
+        )
 
     @callback
     def _async_check_sources(
@@ -402,6 +416,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
 
     async def _async_read_tv(self) -> SamstreamState:
         previous = self.data
+        revision = self._power_revision
         started = time.monotonic()
         try:
             info = await self.tv.device_info()
@@ -411,6 +426,8 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 f"{_cause_text(err)}; {await self._async_probe_ports()}",
                 started,
             )
+            if revision != self._power_revision and self.data is not None:
+                return self.data
             if previous is not None and previous.is_on:
                 _LOGGER.info("%s is off or unreachable", self.config_entry.title)
                 await self.tv.close()
@@ -419,10 +436,44 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
 
         is_on = info.power_on is not False
         self.note_contact("poll: on" if is_on else "poll: standby", None, started)
+        if revision != self._power_revision and self.data is not None:
+            return self.data
         if not is_on:
             return await self._async_standby(previous, info)
         self._async_note_sleep(off=False, info=info)
+        return await self._async_enrich_tv(previous, info, revision, started)
 
+    async def _async_enrich_tv(
+        self,
+        previous: SamstreamState | None,
+        info: DeviceInfo,
+        revision: int,
+        started: float,
+    ) -> SamstreamState:
+        """Publish confirmed wake first, then read the optional media state."""
+        # The REST power flag is explicit on modern TVs. Do not make an already
+        # loaded entity wait for potentially very slow UPnP/SDB/app requests.
+        # Older TVs still need the UPnP check below to distinguish standby.
+        # Do not publish during first setup: no entities are listening yet.
+        woke = info.power_on is True and previous is not None and not previous.is_on
+        if woke:
+            self.data = SamstreamState(is_on=True, info=info)
+            ocf = self.ocf_state()
+            if ocf is not None and ocf.power is True:
+                self.data = self._with_ocf(self.data)
+            self.async_update_listeners()
+
+        enrichment_started = time.monotonic()
+        # Read playback before the expensive app scan on wake. The health
+        # check prevents launching a notifier that is already running.
+        playback = await self.async_current_playback() if woke else None
+        if revision != self._power_revision and self.data is not None:
+            return self.data
+        if woke and not self.quiet_notifier:
+            self._async_check_notifier(
+                SamstreamState(is_on=True, info=info, playback=playback)
+            )
+        early_playback_done = time.monotonic()
         volume: int | None = None
         muted: bool | None = None
         try:
@@ -441,16 +492,33 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 # TV that never gave a volume (sound on a receiver) does not (#43).
                 return await self._async_standby(previous, info)
 
+        if revision != self._power_revision and self.data is not None:
+            return self.data
+        volume_done = time.monotonic()
         await self._async_scan_apps()
-        app_id = app_name = None
-        try:
-            foreground = await self._async_foreground(previous)
-        except SamstreamError as err:
-            _LOGGER.debug("No app status from %s: %s", self.config_entry.title, err)
-        else:
-            if foreground is not None:
-                app_id = foreground.app_id
-                app_name = self.apps.get(foreground.app_id, foreground.name)
+        if revision != self._power_revision and self.data is not None:
+            return self.data
+        scan_done = time.monotonic()
+        app_id, app_name = await self._async_read_foreground(previous, woke=woke)
+        if revision != self._power_revision and self.data is not None:
+            return self.data
+        foreground_done = time.monotonic()
+        playback = await self.async_current_playback()
+        playback_done = time.monotonic()
+        ip_input, ip_channel = await self._async_read_ip_state()
+        finished = time.monotonic()
+        _LOGGER.debug(
+            "TV refresh timings: power %.3fs, early playback %.3fs, "
+            "volume %.3fs, app scan %.3fs, foreground %.3fs, playback %.3fs, "
+            "IP control %.3fs",
+            enrichment_started - started,
+            early_playback_done - enrichment_started,
+            volume_done - early_playback_done,
+            scan_done - volume_done,
+            foreground_done - scan_done,
+            playback_done - foreground_done,
+            finished - playback_done,
+        )
         return self._with_ocf(
             SamstreamState(
                 is_on=True,
@@ -459,11 +527,75 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 info=info,
                 app_id=app_id,
                 app_name=app_name,
-                playback=await self.async_current_playback(),
-                ip_input=(ip_input := await self._async_ip_input()),
-                ip_channel=await self._async_ip_channel(ip_input),
+                playback=playback,
+                ip_input=ip_input,
+                ip_channel=ip_channel,
             )
         )
+
+    def _ocf_foreground(self) -> tuple[str | None, str | None] | None:
+        """Return a known foreground from fresh OCF, or None if still unknown."""
+        ocf = self.ocf_state()
+        if (
+            ocf is not None
+            and ocf.power is True
+            and ocf.content_input
+            and (ocf.content_input != "webapp" or ocf.app_id)
+        ):
+            if ocf.content_input == "webapp":
+                app_id = self._store_app_id(ocf)
+                return app_id, self.apps.get(app_id) or ocf.content_title or app_id
+            return None, None
+        return None
+
+    async def _async_wait_ocf_foreground(self) -> tuple[str | None, str | None]:
+        """Wait for a usable input report, ignoring incomplete power updates."""
+        while True:
+            self._ocf_foreground_changed.clear()
+            if (known := self._ocf_foreground()) is not None:
+                return known
+            await self._ocf_foreground_changed.wait()
+
+    async def _async_read_foreground(
+        self, previous: SamstreamState | None, *, woke: bool = False
+    ) -> tuple[str | None, str | None]:
+        """Prefer OCF, including an input report arriving during a wake sweep."""
+        if (known := self._ocf_foreground()) is not None:
+            return known
+        if not woke or self.ocf_device is None:
+            return await self._async_read_foreground_rest(previous)
+
+        # The TV can report its input seconds after REST power becomes available.
+        # Race that report against the existing full sweep, rather than delaying
+        # TVs with no OCF response or continuing to occupy REST slots needlessly.
+        rest = asyncio.create_task(self._async_read_foreground_rest(previous))
+        ocf = asyncio.create_task(self._async_wait_ocf_foreground())
+        try:
+            done, _ = await asyncio.wait(
+                (rest, ocf), return_when=asyncio.FIRST_COMPLETED
+            )
+            return ocf.result() if ocf in done else rest.result()
+        finally:
+            for task in (rest, ocf):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(rest, ocf, return_exceptions=True)
+
+    async def _async_read_foreground_rest(
+        self, previous: SamstreamState | None
+    ) -> tuple[str | None, str | None]:
+        """Retain the complete foreground search when OCF does not answer."""
+        try:
+            foreground = await self._async_foreground(previous)
+        except SamstreamError as err:
+            _LOGGER.debug("No app status from %s: %s", self.config_entry.title, err)
+        else:
+            if foreground is not None:
+                return (
+                    foreground.app_id,
+                    self.apps.get(foreground.app_id, foreground.name),
+                )
+        return None, None
 
     @callback
     def _async_note_volume_answered(self) -> None:
@@ -473,6 +605,24 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             self.hass.config_entries.async_update_entry(
                 entry, data={**entry.data, CONF_VOLUME_ANSWERED: True}
             )
+
+    async def _async_read_ip_state(self) -> tuple[str | None, str | None]:
+        """Use IP Remote only when local control cannot identify the input."""
+        ocf = self.ocf_state()
+        device = self.ocf_device
+        if (
+            device is not None
+            and device.connected
+            and ocf is not None
+            and ocf.power is True
+            and (ocf.content_input or ocf.input_source)
+        ):
+            # Local control is authoritative. Do not query IP Remote just to
+            # check its health or fill fields this model does not report.
+            # Never retain an IP input/channel from an earlier source.
+            return None, None
+        ip_input = await self._async_ip_input()
+        return ip_input, await self._async_ip_channel(ip_input)
 
     async def _async_ip_input(self) -> str | None:
         """Read the input over IP Control, without ever holding up the poll."""
@@ -860,7 +1010,20 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         reports every few seconds, so the power check would never run.
         """
         self._async_save_profile(_device)
+        # A connection made during wake can inherit power=False and skip its
+        # OBSERVE reads. Once REST confirmed on, register them immediately,
+        # even while a foreground sweep is running. resume() is idempotent.
+        if (
+            _device.connected
+            and not self._sleeping
+            and self.data is not None
+            and self.data.is_on
+            and self.data.info is not None
+            and self.data.info.power_on is True
+        ):
+            _device.resume()
         reported = self.ocf_state()
+        self._ocf_foreground_changed.set()
         if (
             reported is not None
             and reported.power is False

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from aiosamstream import SamstreamAuthError, SamstreamConnectionError, TvSource
 from aiosamstream.ipcontrol import IpControlRefusedError
+from aiosamstream.ocf import OcfTvState
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
@@ -22,6 +23,7 @@ from custom_components.samstream.const import (
     CONF_IP_CONTROL_TOKEN,
     CONF_OCF,
     DOMAIN,
+    TV_PLUS_APP,
 )
 
 from .conftest import HOST, TV_INFO
@@ -340,3 +342,84 @@ async def test_channel_shows_with_local_control_on_but_not_connected(
         if item.domain == "sensor" and item.unique_id.endswith("channel")
     )
     assert hass.states.get(channel).state == "4618"
+
+
+@pytest.mark.parametrize(
+    ("ocf", "skip"),
+    [
+        (
+            OcfTvState(
+                power=True, content_input="dtv", input_source="dtv", channel_number="49"
+            ),
+            True,
+        ),
+        (OcfTvState(power=True, content_input="hdmi", input_source="HDMI2"), True),
+        (OcfTvState(power=True, content_input="webapp", app_id="netflix"), True),
+        (OcfTvState(power=True, content_input="webapp", app_id=TV_PLUS_APP), True),
+        (OcfTvState(power=True, content_input="dtv", input_source="dtv"), True),
+        (OcfTvState(power=True, content_input="hdmi"), True),
+        (OcfTvState(power=True, content_input="webapp"), True),
+        (OcfTvState(power=True, input_source="HDMI2"), True),
+        (OcfTvState(power=True), False),
+        (
+            OcfTvState(
+                power=False,
+                content_input="dtv",
+                input_source="dtv",
+                channel_number="49",
+            ),
+            False,
+        ),
+        (None, False),
+    ],
+)
+async def test_ip_poll_only_when_ocf_needs_it(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    ip: MagicMock,
+    ocf: OcfTvState | None,
+    *,
+    skip: bool,
+) -> None:
+    await _pair_in_options(hass, setup_entry)
+    coordinator = setup_entry.runtime_data.coordinator
+    ip.input_source.reset_mock()
+    ip.channel.reset_mock()
+    with (
+        patch.object(coordinator, "ocf_device", MagicMock(connected=True)),
+        patch.object(coordinator, "ocf_state", return_value=ocf),
+    ):
+        await coordinator.async_refresh()
+    assert ip.input_source.await_count == (0 if skip else 1)
+    assert ip.channel.await_count == (0 if skip else 1)
+    assert coordinator.data.ip_channel == (None if skip else "4618")
+
+
+async def test_ocf_ip_no_periodic_poll_and_immediate_fallback(
+    hass: HomeAssistant, setup_entry: MockConfigEntry, ip: MagicMock
+) -> None:
+    await _pair_in_options(hass, setup_entry)
+    coordinator = setup_entry.runtime_data.coordinator
+    ip.input_source.reset_mock()
+    ip.channel.reset_mock()
+    coordinator.ip_answered = False
+    ocf = OcfTvState(
+        power=True, content_input="dtv", input_source="dtv", channel_number="49"
+    )
+    device = MagicMock(connected=True)
+    with (
+        patch.object(coordinator, "ocf_device", device),
+        patch.object(coordinator, "ocf_state", return_value=ocf),
+    ):
+        for _ in range(25):
+            await coordinator.async_refresh()
+        ip.input_source.assert_not_awaited()
+        ip.channel.assert_not_awaited()
+        assert not coordinator.ip_answered
+
+        # A cached OCF state is not enough after the transport disconnects.
+        device.connected = False
+        await coordinator.async_refresh()
+        ip.input_source.assert_awaited_once()
+        ip.channel.assert_awaited_once()
+        assert coordinator.data.ip_channel == "4618"

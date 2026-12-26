@@ -39,7 +39,7 @@ from aiosamstream.ocf.coap_tcp import (
     encode,
     path_options,
 )
-from aiosamstream.ocf.state import AUDIO, CONTENT_INFO, INPUT_SOURCE, apply
+from aiosamstream.ocf.state import AUDIO, CHANNEL, CONTENT_INFO, INPUT_SOURCE, apply
 
 pytestmark = pytest.mark.enable_socket
 
@@ -1011,3 +1011,57 @@ async def test_every_journal_line_reaches_the_callers_hook(
     await _until(lambda: not device.connected)
     assert seen[0][0] == "connected"
     assert seen[-1][0] == "disconnected"
+
+
+async def test_reconnect_does_not_make_old_media_fresh(
+    ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
+) -> None:
+    server, device, _ = ocf_cloud
+    assert server.port
+    first = FakeTV(server.port)
+    await first.connect()
+    await first.sign_in()
+    await _until(lambda: device.state.content_input == "webapp" and device.state.power)
+    assert device.last_seen is not None
+    await first.close()
+    await _until(lambda: not device.connected)
+    assert device.last_seen is None
+
+    device.quiet = True
+    second = FakeTV(server.port)
+    await second.connect()
+    await second.sign_in()
+    assert device.connected
+    assert device.last_seen is None
+    assert device.state.content_input is None
+    assert device.state.input_source is None
+    assert device.state.channel_number is None
+    device.resume()
+    await _until(lambda: device.state.content_input == "webapp")
+    assert device.last_seen is not None
+    await second.close()
+
+
+async def test_input_command_refreshes_media_without_waiting_for_keeper(
+    ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server, device, _ = ocf_cloud
+    assert server.port
+    monkeypatch.setattr(cloud, "MEDIA_SETTLE_SECONDS", 0.05)
+    tv = FakeTV(server.port)
+    await tv.connect()
+    await tv.sign_in()
+    await _until(lambda: device.state.power is True)
+    await _until(lambda: CHANNEL in tv.observed)
+    before = {
+        href: tv.observed.count(href) for href in (INPUT_SOURCE, CONTENT_INFO, CHANNEL)
+    }
+    # The raw POST path is also used by Home Assistant's local_control_request.
+    await device.request(POST, INPUT_SOURCE, {f"{TV}currentMode": "HDMI1"})
+    await _until(
+        lambda: all(
+            tv.observed.count(href) >= count + 2 for href, count in before.items()
+        )
+    )
+    await tv.close()

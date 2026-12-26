@@ -523,9 +523,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         except SamstreamError:
             return False
         if info.power_on is False:
-            self.coordinator.async_set_updated_data(
-                replace(self.coordinator.data, is_on=False, volume=None, muted=None)
-            )
+            self.coordinator.async_mark_off()
             return True
         full_off = (
             self.coordinator.config_entry.options.get(CONF_FRAME_POWER, "art") == "off"
@@ -564,9 +562,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             return
         await self._async_call(self._power_off())
         # The TV keeps answering for a few seconds while it shuts down.
-        self.coordinator.async_set_updated_data(
-            replace(self.coordinator.data, is_on=False, volume=None, muted=None)
-        )
+        self.coordinator.async_mark_off()
 
     async def async_set_volume_level(self, volume: float) -> None:
         """Exact volume through UPnP."""
@@ -2027,9 +2023,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             for _ in range(OFF_WAIT_SECONDS):
                 await asyncio.sleep(1)
                 if not await tv.is_on():
-                    self.coordinator.async_set_updated_data(
-                        replace(self.coordinator.data, is_on=False)
-                    )
+                    self.coordinator.async_mark_off()
                     return
         _LOGGER.warning("%s did not go back to standby", self.entity_id)
 
@@ -2325,18 +2319,23 @@ def _ocf_names_an_app(ocf: OcfTvState | None) -> bool:
 
 def _ocf_input_name(ocf: OcfTvState | None) -> str | None:
     """Display name of the input on screen, None while an app is in front."""
-    if ocf is None or not ocf.input_source or ocf.content_input in (None, "webapp"):
+    if ocf is None or ocf.content_input in (None, "webapp"):
+        return None
+    # Content and input arrive as separate reports. A current DTV programme
+    # is stronger evidence than the previous HDMI input's cached name.
+    current = "dtv" if ocf.content_input == "dtv" else ocf.input_source
+    if current is None or (ocf.content_input == "hdmi" and current == "dtv"):
         return None
     for source_id, name in ocf.input_sources:
-        if source_id == ocf.input_source:
+        if source_id == current:
             return name
-    return ocf.input_source
+    return "TV" if current == "dtv" else current
 
 
 def _on_channel(ocf: OcfTvState | None) -> bool:
     return (
         ocf is not None
-        and ocf.content_input not in (None, "webapp")
+        and ocf.content_input not in (None, "webapp", "hdmi")
         and bool(ocf.channel_name or ocf.channel_number)
     )
 

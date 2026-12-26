@@ -24,6 +24,7 @@ import ssl
 import time
 from collections import Counter, deque
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -59,6 +60,7 @@ from .coap_tcp import (
 )
 from .state import (
     AUDIO,
+    CHANNEL,
     CONTENT_INFO,
     DEVICE_COMMAND,
     INPUT_SOURCE,
@@ -87,6 +89,7 @@ AUTH_DEADLINE = 15.0  # a connection must sign in within this, or it is closed
 IDLE_PING = 20.0  # send a ping after this much silence; the TV never closes for it
 READ_INTERVAL = 5.0  # register for the state at most this often across reconnects
 REFRESH_INTERVAL = 20.0  # re-read what the TV does not push, and prove it is there
+MEDIA_SETTLE_SECONDS = 1.5  # allow the input or app switch to complete
 REQUEST_TIMEOUT = 10.0
 # A TV that accepted a keep-alive sends the next one minutes later; the same ping
 # again within this means it did not take our answer.
@@ -363,7 +366,20 @@ class CloudDevice:
             self.note("replaced", old.summary())
         self._session = session
         self.host = session.peer
-        self.last_seen = time.monotonic()
+        # A sign-in is transport activity, not a fresh report of the screen.
+        # Keep the last power flag for sleeping-TV protection, but never let
+        # an earlier session's source or channel look current after reconnect.
+        self.last_seen = None
+        self.state = replace(
+            self.state,
+            input_source=None,
+            content_input=None,
+            content_title=None,
+            app_id=None,
+            store_app_id=None,
+            channel_number=None,
+            channel_name=None,
+        )
         self._connected.set()
         self.note("connected")
         self._notify(self)
@@ -371,14 +387,16 @@ class CloudDevice:
     def _detach(self, session: _Session, event: str = "disconnected") -> None:
         if self._session is session:
             self._session = None
+            self.last_seen = None
             self._connected.clear()
             self.note(event, session.summary())
             self._notify(self)
 
     def _update(self, href: str, body: Any) -> None:
+        first_report = self.last_seen is None
         self.last_seen = time.monotonic()
         state = apply(self.state, href, body)
-        if state != self.state:
+        if first_report or state != self.state:
             if state.power != self.state.power:
                 self.note("tv power", f"{self.state.power} -> {state.power}")
             self.state = state
@@ -410,6 +428,17 @@ class CloudDevice:
                 if session is None:
                     raise OcfNotConnectedError(self.device_id or "TV")
                 reply = await session.request(code, href, body)
+                if code == GET and self._session is not session:
+                    msg = "OCF connection changed during read"
+                    raise OcfNotConnectedError(msg)
+                if (
+                    code == POST
+                    and href in (INPUT_SOURCE, LAUNCH_APP)
+                    and self._session is session
+                    and not self.quiet
+                    and not self.asleep
+                ):
+                    session.refresh_media()
         except TimeoutError as err:
             msg = f"no answer from {self.device_id} for {href}"
             raise OcfNotConnectedError(msg) from err
@@ -642,6 +671,7 @@ class _Session:
         self._unpushed: set[str] = set()
         self._reads: dict[str, bytes] = {}  # the token each of them is re-read with
         self._keeper: asyncio.Task[None] | None = None
+        self._media_refresh: asyncio.TimerHandle | None = None
         # The TV's own OBSERVE requests to us, by path (e.g. /service/observe).
         self.subscriptions: dict[str, bytes] = {}
         self._observe_seq = 1
@@ -684,6 +714,7 @@ class _Session:
     def close(self, reason: str = "closed by us") -> None:
         """Close the connection; `reason` is how it will be recorded as ended."""
         self._note_end(reason)
+        self._cancel_media_refresh()
         self._writer.close()
 
     def _stop_keeper(self) -> None:
@@ -801,6 +832,31 @@ class _Session:
     def _silent(self) -> bool:
         """Whether nothing of our own is sent now: quiet, or the TV said it is off."""
         return (self.device is not None and self.device.quiet) or self._tv_is_off()
+
+    def _cancel_media_refresh(self) -> None:
+        if self._media_refresh is not None:
+            self._media_refresh.cancel()
+            self._media_refresh = None
+
+    def refresh_media(self) -> None:
+        """Re-read input/content/channel now and once the switch has settled."""
+        self._cancel_media_refresh()
+        self._read_media()
+        self._media_refresh = asyncio.get_running_loop().call_later(
+            MEDIA_SETTLE_SECONDS, self._read_media
+        )
+
+    def _read_media(self) -> None:
+        if (
+            self.device is None
+            or self.device._session is not self  # noqa: SLF001
+            or self.device.quiet
+            or self.device.asleep
+            or self._writer.is_closing()
+        ):
+            return
+        for href in (INPUT_SOURCE, CONTENT_INFO, CHANNEL):
+            self._read_again(href)
 
     def _read_again(self, href: str) -> None:
         token = self._reads.get(href)
@@ -946,7 +1002,12 @@ class _Session:
                 future.set_result(message)
             return
         href = self._observed.get(message.token)
-        if href and self.device and is_success(message.code):
+        if (
+            href
+            and self.device
+            and self.device._session is self  # noqa: SLF001
+            and is_success(message.code)
+        ):
             if not message.has(OBSERVE):
                 self._unpushed.add(href)
             self.device._update(href, _decode(message.payload))  # noqa: SLF001
@@ -1020,6 +1081,7 @@ class _Session:
             _LOGGER.debug("OCF cloud: %s went away: %s", self.peer, err)
         finally:
             self._note_end("closed by us")
+            self._cancel_media_refresh()
             self._stop_keeper()
             _LOGGER.debug(
                 "OCF cloud: %s connection ended after %.1f s",
