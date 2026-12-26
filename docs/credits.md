@@ -46,6 +46,8 @@ These people sent code, documentation or a discovery that is now part of Samstre
 - [PierfrancescoArdino](https://github.com/PierfrancescoArdino) reported the Q60T's missing MAC
   address ([#50](https://github.com/Mrslimon/samstream/issues/50)) and added playing or paused on it
   ([#46](https://github.com/Mrslimon/samstream/pull/46)).
+  They also made a waking TV show as on without the wait
+  ([#59](https://github.com/Mrslimon/samstream/pull/59)).
 - [jaydeep-pipaliya](https://github.com/jaydeep-pipaliya) fixed the failing updates on a TV that
   reports its MAC address as `none` ([#51](https://github.com/Mrslimon/samstream/pull/51)).
 

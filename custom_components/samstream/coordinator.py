@@ -191,6 +191,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self.tv = tv
         # A power-off action must not be overwritten by an older in-flight poll.
         self._power_revision = 0
+        self._off_requested = False
         self.ip_control: IpControl | None = None
         if entry.options.get(CONF_IP_CONTROL) and entry.data.get(CONF_IP_CONTROL_TOKEN):
             self.ip_control = IpControl(
@@ -265,6 +266,8 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
     def async_mark_off(self) -> None:
         """Publish a confirmed or requested off state and invalidate older polls."""
         self._power_revision += 1
+        # The next poll sees it already off, and must still quit the helper.
+        self._off_requested = True
         self.async_set_updated_data(
             replace(self.data, is_on=False, volume=None, muted=None)
         )
@@ -387,7 +390,8 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
     ) -> SamstreamState:
         """Return the state of a TV that answers on the network but is in standby."""
         self._async_note_sleep(off=True, info=info)
-        if previous is not None and previous.is_on:
+        if previous is not None and (previous.is_on or self._off_requested):
+            self._off_requested = False
             await self.tv.close()
             self._async_stop_notifier()
         return SamstreamState(is_on=False, info=info)
@@ -441,6 +445,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         if not is_on:
             return await self._async_standby(previous, info)
         self._async_note_sleep(off=False, info=info)
+        self._off_requested = False
         return await self._async_enrich_tv(previous, info, revision, started)
 
     async def _async_enrich_tv(
@@ -458,7 +463,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         woke = info.power_on is True and previous is not None and not previous.is_on
         if woke:
             self.data = SamstreamState(is_on=True, info=info)
-            ocf = self.ocf_state()
+            ocf = self._ocf_current()
             if ocf is not None and ocf.power is True:
                 self.data = self._with_ocf(self.data)
             self.async_update_listeners()
@@ -505,7 +510,8 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         foreground_done = time.monotonic()
         playback = await self.async_current_playback()
         playback_done = time.monotonic()
-        ip_input, ip_channel = await self._async_read_ip_state()
+        ip_input = await self._async_ip_input()
+        ip_channel = await self._async_ip_channel(ip_input)
         finished = time.monotonic()
         _LOGGER.debug(
             "TV refresh timings: power %.3fs, early playback %.3fs, "
@@ -533,9 +539,16 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             )
         )
 
+    def _ocf_current(self) -> OcfTvState | None:
+        """Return the local-control state once it reported since it reconnected."""
+        device = self.ocf_device
+        if device is not None and not device.media_current:
+            return None
+        return self.ocf_state()
+
     def _ocf_foreground(self) -> tuple[str | None, str | None] | None:
         """Return a known foreground from fresh OCF, or None if still unknown."""
-        ocf = self.ocf_state()
+        ocf = self._ocf_current()
         if (
             ocf is not None
             and ocf.power is True
@@ -605,24 +618,6 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             self.hass.config_entries.async_update_entry(
                 entry, data={**entry.data, CONF_VOLUME_ANSWERED: True}
             )
-
-    async def _async_read_ip_state(self) -> tuple[str | None, str | None]:
-        """Use IP Remote only when local control cannot identify the input."""
-        ocf = self.ocf_state()
-        device = self.ocf_device
-        if (
-            device is not None
-            and device.connected
-            and ocf is not None
-            and ocf.power is True
-            and (ocf.content_input or ocf.input_source)
-        ):
-            # Local control is authoritative. Do not query IP Remote just to
-            # check its health or fill fields this model does not report.
-            # Never retain an IP input/channel from an earlier source.
-            return None, None
-        ip_input = await self._async_ip_input()
-        return ip_input, await self._async_ip_channel(ip_input)
 
     async def _async_ip_input(self) -> str | None:
         """Read the input over IP Control, without ever holding up the poll."""

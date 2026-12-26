@@ -204,3 +204,24 @@ async def test_ocf_reconnect_resumes_observers_during_wake(
     ):
         coordinator.async_ocf_updated(device)
     assert device.resume.call_count == int(connected)
+
+
+async def test_helper_quits_after_off_from_home_assistant(
+    hass: HomeAssistant, setup_entry: MockConfigEntry, mock_tv: MagicMock
+) -> None:
+    coordinator = setup_entry.runtime_data.coordinator
+    hass.config_entries.async_update_entry(
+        setup_entry, data={**setup_entry.data, CONF_TV_SECRET: "secret"}
+    )
+    await hass.services.async_call(
+        "media_player", "turn_off", {"entity_id": TV}, blocking=True
+    )
+    mock_tv.device_info.return_value = replace(TV_INFO, power_on=False)
+    with patch(
+        "custom_components.samstream.coordinator.async_quit_notifier",
+        return_value=True,
+    ) as quit_notifier:
+        await coordinator.async_refresh()
+        await coordinator.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert quit_notifier.await_count == 1

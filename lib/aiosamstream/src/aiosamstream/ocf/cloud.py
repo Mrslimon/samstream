@@ -24,7 +24,6 @@ import ssl
 import time
 from collections import Counter, deque
 from collections.abc import Callable
-from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -290,6 +289,8 @@ class CloudDevice:
         self.state = OcfTvState()
         self.host: str | None = None
         self.last_seen: float | None = None
+        # Whether the input was reported on the connection the TV has now.
+        self.media_current = False
         self._session: _Session | None = None
         self._connected = asyncio.Event()
         self._last_read = 0.0
@@ -366,20 +367,9 @@ class CloudDevice:
             self.note("replaced", old.summary())
         self._session = session
         self.host = session.peer
-        # A sign-in is transport activity, not a fresh report of the screen.
-        # Keep the last power flag for sleeping-TV protection, but never let
-        # an earlier session's source or channel look current after reconnect.
-        self.last_seen = None
-        self.state = replace(
-            self.state,
-            input_source=None,
-            content_input=None,
-            content_title=None,
-            app_id=None,
-            store_app_id=None,
-            channel_number=None,
-            channel_name=None,
-        )
+        self.last_seen = time.monotonic()
+        # What it showed before is kept, but is not known to be current.
+        self.media_current = False
         self._connected.set()
         self.note("connected")
         self._notify(self)
@@ -387,16 +377,17 @@ class CloudDevice:
     def _detach(self, session: _Session, event: str = "disconnected") -> None:
         if self._session is session:
             self._session = None
-            self.last_seen = None
+            self.media_current = False
             self._connected.clear()
             self.note(event, session.summary())
             self._notify(self)
 
     def _update(self, href: str, body: Any) -> None:
-        first_report = self.last_seen is None
+        now_current = not self.media_current and href in (INPUT_SOURCE, CONTENT_INFO)
+        self.media_current = self.media_current or now_current
         self.last_seen = time.monotonic()
         state = apply(self.state, href, body)
-        if first_report or state != self.state:
+        if now_current or state != self.state:
             if state.power != self.state.power:
                 self.note("tv power", f"{self.state.power} -> {state.power}")
             self.state = state

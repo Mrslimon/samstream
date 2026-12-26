@@ -2,10 +2,44 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
-## Unreleased
+## 0.6.0 (2026-12-26)
 
-- **Fixed:** Publish confirmed TV power without waiting for slow foreground scans, prefer current OCF state over redundant IP Control polling, and resume local-control subscriptions on wake.
-- **Fixed:** Do not treat a new OCF connection as a fresh source report; request updated media information after input/app changes and avoid showing the previous HDMI source over a reported Live TV programme.
+Everything since 0.5.0 in one stable release. **After updating, press *Install Samstream app* once on each TV.**
+
+### 🔘 Buttons on your TV that control your home
+
+- **New:** Put a button over a camera. The viewer presses OK, confirms (with a PIN if you like), and Home Assistant runs your own automation: unlock the door, open the gate, switch a light (#55, thanks @mtchecker). [How to set it up](https://github.com/Mrslimon/samstream#control-your-home-with-a-button-on-the-tv).
+- **New:** `button_close: true` closes the camera after a confirmed press, and `button_https_only: true` refuses the button over plain HTTP.
+- **New, experimental:** the button on the corner camera. Not yet tried on a real TV.
+- **New:** **TV address (HTTPS)** gives the TV app an HTTPS address of its own, through your own reverse proxy (#58). Not yet tried on a real TV.
+
+### ⚡ A TV that shows "on" without the wait
+
+- **Faster:** Power on is published before the slow reads of volume and apps. A 2020 Q60T that took 41 to 44 seconds was measured by the contributor at under a second with an earlier version of this change (thanks @PierfrancescoArdino, #59).
+- **Fixed:** Source and channel follow input changes sooner, and Live TV no longer shows the previous HDMI input.
+- **Fixed:** The helper app is now told to quit when you turn the TV off from Home Assistant, not only when it goes off by itself.
+- **Note for 2020 and 2021 Frame owners:** the faster wake can read a TV's state just after it reported being off. If your Frame stops waking, please tell us in [#12](https://github.com/Mrslimon/samstream/issues/12).
+
+### 📺 More TVs
+
+- **New:** Playing and paused on the 2020 Q60T (#46) and the 2021 AU7100 series (#42, thanks @fadizg).
+- **New:** A separate TV app for 2016 TVs, from a patch by @ksleontiev (#43). Camera sound is missing there.
+- **Fixed:** The camera plays on 2017 TVs instead of stopping on one picture (#39), without sound.
+- **Fixed:** A tall doorbell picture no longer leaves a blank corner box (#31).
+- **Fixed:** Older TVs that report no power state are no longer shown on while off, or off while on (#32, #43).
+
+### 🔊 Sound, 🖼️ Frame and 🛠️ everyday fixes
+
+- **Fixed:** Volume works better with soundbars and AV receivers (#44, #48, #52, thanks @reitermarkus).
+- **Fixed:** **Fully off** really turns a Frame off (#35, thanks @rouxton), and art actions work on TVs with Art Mode that do not call themselves a Frame (#38).
+- **Fixed:** A TV with no MAC address no longer breaks every update (#50, thanks @jaydeep-pipaliya).
+- **New:** `samstream.export_app` hands you the TV app to install with your own tool (#14, #47).
+- **New:** A much fuller diagnostics file, and clearer messages when local control, sign-in or an install fails.
+
+### 🔐 Local control
+
+- **Fixed:** Several setup and connection fixes for 2019 and 2022 TVs (#34, #37, #41). These models are not all confirmed working yet.
+- **Changed:** 2020 and 2021 Frames are read less often and left quiet while off, and there is a **Silent helper app** option, off by default, for a Frame that does not wake (#12). That problem is not proven fixed.
 
 ## 0.5.1b25 (2026-12-25, beta)
 

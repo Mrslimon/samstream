@@ -1013,7 +1013,7 @@ async def test_every_journal_line_reaches_the_callers_hook(
     assert seen[-1][0] == "disconnected"
 
 
-async def test_reconnect_does_not_make_old_media_fresh(
+async def test_reconnect_keeps_values_until_a_fresh_report(
     ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
 ) -> None:
     server, device, _ = ocf_cloud
@@ -1022,23 +1022,22 @@ async def test_reconnect_does_not_make_old_media_fresh(
     await first.connect()
     await first.sign_in()
     await _until(lambda: device.state.content_input == "webapp" and device.state.power)
-    assert device.last_seen is not None
+    assert device.media_current
     await first.close()
     await _until(lambda: not device.connected)
-    assert device.last_seen is None
+    assert not device.media_current
 
     device.quiet = True
     second = FakeTV(server.port)
     await second.connect()
     await second.sign_in()
     assert device.connected
-    assert device.last_seen is None
-    assert device.state.content_input is None
-    assert device.state.input_source is None
-    assert device.state.channel_number is None
-    device.resume()
-    await _until(lambda: device.state.content_input == "webapp")
+    # No entity blinks: the old values stay, marked as not yet confirmed.
     assert device.last_seen is not None
+    assert device.state.content_input == "webapp"
+    assert not device.media_current
+    device.resume()
+    await _until(lambda: device.media_current)
     await second.close()
 
 

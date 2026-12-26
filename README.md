@@ -7,7 +7,7 @@
 <p align="center">
   <b>Your Samsung TV, fully inside Home Assistant.</b><br>
   <b>100% local: no cloud service, no account on the TV, nothing leaves your network.</b><br>
-  Cameras on the big screen, native TV notifications, live full-screen messages, a touchpad,<br>
+  Cameras on the big screen with buttons that control your home, native TV notifications, live full-screen messages, a touchpad,<br>
   Frame art and app-aware automations.
 </p>
 
@@ -64,6 +64,73 @@ There is one Samstream for every TV: Home Assistant installs the right TV app by
 | **2015 and older** | Nothing yet | |
 
 Tried one? [Tell us how it went](https://github.com/Mrslimon/samstream/issues).
+
+## New in 0.6
+
+| | |
+|---|---|
+| 🔘 **[Buttons on the TV](#control-your-home-with-a-button-on-the-tv)** | See who is at the door and unlock it with the TV remote, with a confirm step and a PIN |
+| ⚡ **Faster "on"** | Home Assistant no longer waits for the slow reads before showing the TV as on |
+| ⏯️ **[Playing or paused](docs/features.md#%EF%B8%8F-playing-or-paused-read-from-the-tv)** | Added for the 2020 Q60T and the 2021 AU7100 series |
+| 📺 **[Older TVs](#older-tvs-what-we-know-so-far)** | Camera fixed on 2017 TVs, and a TV app made for 2016 |
+| 🔒 **[HTTPS for the TV only](docs/features.md#https-for-the-tv-only)** | Encrypt the TV's camera and button without moving Home Assistant to HTTPS (beta) |
+
+[Everything that changed](CHANGELOG.md).
+
+## Control your home with a button on the TV
+
+The doorbell rings, the camera appears on the TV, and the remote in your hand unlocks the door.
+Press **OK** on the button, confirm, enter your PIN, and Home Assistant runs **your** automation.
+It can unlock a door, open a gate, switch a light, or anything else.
+
+```yaml
+automation:
+  - alias: "Doorbell on the TV, with an unlock button"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.front_door_doorbell
+        to: "on"
+    actions:
+      - action: samstream.play_stream
+        target:
+          entity_id: media_player.living_room_tv
+        data:
+          camera: camera.front_door
+          duration: 60
+          button: "Unlock door"
+          button_action: unlock_front_door
+          button_confirm: "Unlock the front door?"
+          button_pin: !secret tv_door_pin   # 4 to 8 digits, in quotes in secrets.yaml
+          button_close: true
+
+  - alias: "Unlock when confirmed on the TV"
+    triggers:
+      - trigger: event
+        event_type: samstream_action
+        event_data:
+          action: unlock_front_door
+          entity_id: media_player.living_room_tv
+          camera: camera.front_door
+    actions:
+      - action: lock.unlock
+        target:
+          entity_id: lock.front_door
+```
+
+**Use a PIN for anything that opens your home.** The PIN is checked in Home Assistant and never
+sent to the TV, but over plain HTTP someone who controls your network could read it.
+
+| Option | What it does |
+|---|---|
+| `button` | The text on the button |
+| `button_action` | The name your automation listens for |
+| `button_confirm` | A question to answer before anything happens |
+| `button_pin` | A PIN to enter on the TV |
+| `button_close` | Close the camera after a confirmed press |
+| `button_https_only` | Refuse the button unless the TV uses HTTPS |
+| `corner: true` | Show it on the corner box over what you watch (experimental) |
+
+[How it is protected, and what it does not protect against](docs/features.md#-a-button-on-the-camera-see-who-it-is-then-act).
 
 ## See it in action
 
@@ -271,6 +338,7 @@ automation:
 | **Camera in a corner** while the app keeps playing ([details](docs/features.md#-in-a-corner-over-what-you-are-watching)): 4 corners, 3 sizes, over whatever is playing | ✅ | – | – | – |
 | Corner picture **fit, fill or stretch**, per TV or per call (new in 0.4.3) | ✅ | – | – | – |
 | **Text over the camera**, with its position and size | ✅ | – | – | – |
+| **Buttons on the TV** that run your automations, with confirm and PIN | ✅ | – | – | – |
 | **Full-screen messages**, with text you can update live | ✅ | – | – | – |
 | Message **sound**: a chime from the media library or text-to-speech | ✅ | – | – | – |
 | **Native TV notification** with your own text | ✅ | – | – | – |
