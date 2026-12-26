@@ -1060,6 +1060,8 @@ async def test_input_command_refreshes_media_without_waiting_for_keeper(
     # The raw POST path is also used by Home Assistant's local_control_request.
     await device.request(POST, INPUT_SOURCE, {f"{TV}currentMode": "HDMI1"})
     await _until(
-        lambda: all(tv.observed.count(href) >= count + 2 for href, count in before.items())
+        lambda: all(
+            tv.observed.count(href) >= count + 2 for href, count in before.items()
+        )
     )
     await tv.close()

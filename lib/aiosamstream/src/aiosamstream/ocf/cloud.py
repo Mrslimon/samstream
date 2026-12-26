@@ -429,7 +429,8 @@ class CloudDevice:
                     raise OcfNotConnectedError(self.device_id or "TV")
                 reply = await session.request(code, href, body)
                 if code == GET and self._session is not session:
-                    raise OcfNotConnectedError("OCF connection changed during read")
+                    msg = "OCF connection changed during read"
+                    raise OcfNotConnectedError(msg)
                 if (
                     code == POST
                     and href in (INPUT_SOURCE, LAUNCH_APP)
