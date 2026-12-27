@@ -381,6 +381,21 @@ async def test_back_on_tv_resumes_the_app_underneath(
     tv.launch_app.assert_awaited_once()
 
 
+async def test_back_reopens_the_app_when_the_tv_lands_elsewhere(
+    hass: HomeAssistant, watching_youtube: MagicMock
+) -> None:
+    """A 2021 QN95A lands on Samsung TV Plus when Samstream exits: reopen the app."""
+    tv = watching_youtube
+    await play(hass, duration=30)
+    tv.foreground_app = AsyncMock(return_value=None)
+    tv.app_status = AsyncMock(return_value=replace(YOUTUBE, visible=False))
+    with patch(SLEEP, AsyncMock()):
+        closed(hass)
+        await hass.async_block_till_done()
+    tv.launch_app.assert_awaited_with(YOUTUBE.app_id)
+    assert keys(tv) == ["KEY_PAUSE", "KEY_PLAY"]
+
+
 async def test_back_keeps_a_paused_app_paused(
     hass: HomeAssistant, watching_youtube: MagicMock
 ) -> None:
@@ -646,6 +661,27 @@ async def test_ip_control_hdmi_is_the_screen_to_return_to(
     ip.select_input.assert_awaited_once_with("HDMI2")
     assert keys(tv) == []  # no Play either
     assert tv.launch_app.await_args_list[-1].args[0] == SAMSTREAM_APP_ID
+
+
+async def test_ip_control_hdmi_under_an_app_the_app_comes_back(
+    hass: HomeAssistant, watching_youtube: MagicMock
+) -> None:
+    """A 2021 QN95A keeps reading "HDMI2" over IP Control while an app is open.
+
+    The poll saw the app (as `source` shows): the app is what comes back, not
+    the HDMI input.
+    """
+    tv = watching_youtube
+    ip = _ip_reports(hass, "HDMI2")
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    coordinator.async_set_updated_data(
+        replace(coordinator.data, app_id=YOUTUBE.app_id, app_name=YOUTUBE.name)
+    )
+    await play(hass)
+    await stop(hass)
+    ip.select_input.assert_not_awaited()
+    assert keys(tv) == ["KEY_PAUSE", "KEY_PLAY"]
+    tv.launch_app.assert_awaited_with(YOUTUBE.app_id)
 
 
 async def test_ip_control_tv_means_home_or_an_app_so_nothing_is_switched(
