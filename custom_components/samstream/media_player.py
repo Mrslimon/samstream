@@ -310,6 +310,9 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         # The app that was on screen under a corner box with a button, handed to
         # the full-screen camera that OK opens (the box itself is in front then).
         self._corner_front: str | None = None
+        # Counts what Samstream put on the TV: a return still waiting to act is
+        # dropped once something newer has taken the screen.
+        self._takeovers = 0
         # Command awaiting its first frame, and when it was asked for (debug log).
         self._awaited_frame: tuple[int, float] | None = None
 
@@ -1516,6 +1519,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         await self._async_close_corner()
         # The app pulls this when it starts (or within ~2 s if already open):
         # Samsung TVs ignore launch data for sideloaded apps.
+        self._takeovers += 1
         seq = set_command(self.hass, entry, command)
         # Noted before the launch: an open app can show it before that returns.
         self._awaited_frame = (seq, started or time.monotonic())
@@ -1855,12 +1859,15 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         2021 QN95A lands on Samsung TV Plus every time.
         """
         app_id = interruption.previous_app
+        takeovers = self._takeovers
         await asyncio.sleep(INPUT_DELAY_SECONDS)
         try:
             front = await self.coordinator.async_current_app()
         except SamstreamError:
             front = app_id  # Unknown: leave the screen alone, as before.
-        if app_id and front != app_id:
+        if takeovers != self._takeovers:
+            return  # A new camera is on the TV: nothing may cover it.
+        if app_id and front != app_id and interruption.return_to_previous:
             _LOGGER.debug(
                 "%s: after Back the TV shows %s, not %s: opening it again",
                 self.entity_id,
@@ -1870,10 +1877,12 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             with contextlib.suppress(HomeAssistantError, SamstreamError):
                 await self._async_launch(app_id)
         if interruption.resume:
-            await self._async_resume_after_back()
+            await self._async_resume_after_back(takeovers)
 
-    async def _async_resume_after_back(self) -> None:
+    async def _async_resume_after_back(self, takeovers: int) -> None:
         await asyncio.sleep(RESUME_DELAY_SECONDS)
+        if takeovers != self._takeovers:
+            return
         with contextlib.suppress(SamstreamError):
             await self.coordinator.tv.send_keys(["KEY_PLAY"])
         await self.coordinator.async_request_refresh()

@@ -1,5 +1,6 @@
 """play_stream interrupts what is on the TV; stop_stream or `duration` returns."""
 
+import asyncio
 from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
@@ -394,6 +395,42 @@ async def test_back_reopens_the_app_when_the_tv_lands_elsewhere(
         await hass.async_block_till_done()
     tv.launch_app.assert_awaited_with(YOUTUBE.app_id)
     assert keys(tv) == ["KEY_PAUSE", "KEY_PLAY"]
+
+
+async def test_back_with_return_to_previous_off_opens_nothing(
+    hass: HomeAssistant, watching_youtube: MagicMock
+) -> None:
+    tv = watching_youtube
+    await play(hass, return_to_previous=False)
+    tv.foreground_app = AsyncMock(return_value=None)
+    tv.app_status = AsyncMock(return_value=replace(YOUTUBE, visible=False))
+    with patch(SLEEP, AsyncMock()):
+        closed(hass)
+        await hass.async_block_till_done()
+    tv.launch_app.assert_awaited_once_with(SAMSTREAM_APP_ID)
+
+
+async def test_a_camera_right_after_back_is_not_covered(
+    hass: HomeAssistant, watching_youtube: MagicMock
+) -> None:
+    tv = watching_youtube
+    await play(hass)
+    gate = asyncio.Event()
+    real_sleep = asyncio.sleep
+
+    async def held(_seconds: float, *_args: object) -> None:
+        await gate.wait()
+
+    with patch(SLEEP, held):
+        closed(hass)
+        await real_sleep(0.05)
+        await play(hass)  # the doorbell again, while the return still waits
+        tv.foreground_app = AsyncMock(return_value=None)
+        tv.app_status = AsyncMock(return_value=replace(YOUTUBE, visible=False))
+        gate.set()
+        await hass.async_block_till_done()
+    assert tv.launch_app.await_args_list[-1].args[0] == SAMSTREAM_APP_ID
+    assert "KEY_PLAY" not in keys(tv)
 
 
 async def test_back_keeps_a_paused_app_paused(
