@@ -93,6 +93,7 @@ from .installer import (
 )
 from .keys import normalize_key
 from .notifier import (
+    NOTIFIER_APP_ID,
     async_camera_message,
     async_close_camera,
     async_notifier_alive,
@@ -306,6 +307,9 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         self._corner_until: float | None = None
         # The corner box's one-off picture address (stream_relay.py), if any.
         self._corner_token: str | None = None
+        # The app that was on screen under a corner box with a button, handed to
+        # the full-screen camera that OK opens (the box itself is in front then).
+        self._corner_front: str | None = None
         # Command awaiting its first frame, and when it was asked for (debug log).
         self._awaited_frame: tuple[int, float] | None = None
 
@@ -958,6 +962,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         box: str,
         seconds: int,
         full_screen: dict[str, Any],
+        under: str | None = None,
     ) -> bool:
         """Put the button on the corner box; OK there opens the full screen."""
         entry = self.coordinator.config_entry
@@ -966,6 +971,8 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             # Only while that very box is still the one on the TV.
             if self._corner_token != box or not self._corner_showing():
                 return False
+            # The box holds the screen now: remember what was under it instead.
+            self._corner_front = under
             self.hass.async_create_task(self.async_play_stream(**full_screen))
             return True
 
@@ -1164,7 +1171,15 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 self._corner_token = token
                 drop_button(self.hass, entry.entry_id)
                 if spec is None or await self._async_corner_button(
-                    spec, token, seconds, full_screen
+                    spec,
+                    token,
+                    seconds,
+                    full_screen,
+                    # An input under the box (Live TV, HDMI) is read again on
+                    # OK, as usual: only an app is handed over.
+                    None
+                    if self._ocf_on_input() or self._ip_hdmi_on_screen()
+                    else await front(),
                 ):
                     self._log_elapsed("play_stream done, in the corner,", started)
                     return
@@ -1695,6 +1710,15 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         """
         if self.coordinator.ocf_state() is not None:
             return None
+        if self.coordinator.data.app_id not in (
+            None,
+            SAMSTREAM_APP_ID,
+            NOTIFIER_APP_ID,
+        ):
+            # Some TVs keep naming the last HDMI while an app is open (a 2021
+            # QN95A says "HDMI2" over Plex): the app the poll saw wins, as in
+            # `source`.
+            return None
         value = self.coordinator.data.ip_input
         return value if value and value.startswith("HDMI") else None
 
@@ -1712,6 +1736,12 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         front: Callable[[], Awaitable[str | None]] | None = None,
     ) -> _Interruption:
         """Note what is on screen now and pause it (if it is an app)."""
+        under, self._corner_front = self._corner_front, None
+        if under not in (None, SAMSTREAM_APP_ID, NOTIFIER_APP_ID) and (
+            self.coordinator.data.is_on
+        ):
+            # OK on a corner box: the box is in front, the app was under it.
+            return await self._async_remember_app(under, pause=pause)
         if not self.coordinator.data.is_on:
             return _Interruption(
                 was_on=False, previous_app=None, return_to_previous=pause
@@ -1744,6 +1774,12 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             previous = None
         if previous == SAMSTREAM_APP_ID:
             previous = None
+        return await self._async_remember_app(previous, pause=pause)
+
+    async def _async_remember_app(
+        self, previous: str | None, *, pause: bool
+    ) -> _Interruption:
+        """Note the app on screen (if any), pausing it unless already paused."""
         # Asked before Samstream takes over, whose own video would count. Where
         # the TV cannot tell, a pause sent through HA (card, automation) is the
         # one thing known. Paused stays paused afterwards.
@@ -1806,12 +1842,35 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         self._play_seq, self._stream_url, self._frame_seen = None, None, False
         self._show_handed_back(interruption)
         if interruption.previous_app:
-            if interruption.resume:
-                self.hass.async_create_task(self._async_resume_after_back())
+            self.hass.async_create_task(self._async_back_to_app(interruption))
         elif interruption.art_mode:
             self.hass.async_create_task(self._async_return_to_art_mode())
         elif interruption.was_on and interruption.return_to_previous:
             self.hass.async_create_task(self._async_return_to_input(interruption))
+
+    async def _async_back_to_app(self, interruption: _Interruption) -> None:
+        """Make sure the app underneath is back after Back, then resume it.
+
+        Some TVs do not go back to it by themselves when Samstream exits: a
+        2021 QN95A lands on Samsung TV Plus every time.
+        """
+        app_id = interruption.previous_app
+        await asyncio.sleep(INPUT_DELAY_SECONDS)
+        try:
+            front = await self.coordinator.async_current_app()
+        except SamstreamError:
+            front = app_id  # Unknown: leave the screen alone, as before.
+        if app_id and front != app_id:
+            _LOGGER.debug(
+                "%s: after Back the TV shows %s, not %s: opening it again",
+                self.entity_id,
+                front,
+                app_id,
+            )
+            with contextlib.suppress(HomeAssistantError, SamstreamError):
+                await self._async_launch(app_id)
+        if interruption.resume:
+            await self._async_resume_after_back()
 
     async def _async_resume_after_back(self) -> None:
         await asyncio.sleep(RESUME_DELAY_SECONDS)
