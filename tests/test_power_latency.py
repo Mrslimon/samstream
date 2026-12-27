@@ -5,7 +5,7 @@ from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from aiosamstream import SamstreamConnectionError
+from aiosamstream import DeviceInfo, SamstreamConnectionError
 from aiosamstream.ocf import OcfTvState
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -225,3 +225,36 @@ async def test_helper_quits_after_off_from_home_assistant(
         await coordinator.async_refresh()
         await hass.async_block_till_done(wait_background_tasks=True)
     assert quit_notifier.await_count == 1
+
+
+@pytest.mark.parametrize(
+    ("info", "quits"),
+    [
+        (replace(TV_INFO, developer_ip="127.0.0.1"), 0),
+        # A 2021 Frame keeps its quiet night all the same (#12).
+        (replace(TV_INFO, developer_mode=False, frame_tv=True, year=2021), 1),
+        (replace(TV_INFO, developer_ip="1.0.0.127"), 0),
+        (replace(TV_INFO, developer_mode=False), 0),
+        (replace(TV_INFO, developer_ip=None), 1),
+        (TV_INFO, 1),
+    ],
+)
+async def test_helper_kept_when_sdb_cannot_restart_it(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    info: DeviceInfo,
+    quits: int,
+) -> None:
+    coordinator = setup_entry.runtime_data.coordinator
+    hass.config_entries.async_update_entry(
+        setup_entry, data={**setup_entry.data, CONF_TV_SECRET: "secret"}
+    )
+    mock_tv.device_info.return_value = replace(info, power_on=False)
+    with patch(
+        "custom_components.samstream.coordinator.async_quit_notifier",
+        return_value=True,
+    ) as quit_notifier:
+        await coordinator.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert quit_notifier.await_count == quits

@@ -61,7 +61,7 @@ from .const import (
     SCAN_INTERVAL,
     TV_HOME_APP,
 )
-from .installer import async_list_apps, async_start_notifier
+from .installer import async_list_apps, async_start_notifier, sdb_shut_out
 from .logos import async_app_logos
 from .notifier import (
     Playback,
@@ -395,18 +395,23 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         if previous is not None and (previous.is_on or self._off_requested):
             self._off_requested = False
             await self.tv.close()
-            self._async_stop_notifier()
+            self._async_stop_notifier(info)
         return SamstreamState(is_on=False, info=info)
 
     @callback
-    def _async_stop_notifier(self) -> None:
+    def _async_stop_notifier(self, info: DeviceInfo) -> None:
         """Tell the notifier to quit as the TV goes to standby (it restarts on).
 
         It keeps a timer, a listener and a decoder reader running, and a Frame
-        that sleeps all night should have nothing of ours awake (#12).
+        that sleeps all night should have nothing of ours awake (#12). Only sdb
+        starts it again, so where that is shut out it is left running (#61), but
+        not on a 2020 or 2021 Frame, where the quiet night matters more.
         """
         secret = self.config_entry.data.get(CONF_TV_SECRET)
         if not secret:
+            return
+        if sdb_shut_out(info) and not entry_is_sleepy_frame(self.config_entry, info):
+            self.note_contact("notifier: left running, sdb cannot start it again")
             return
         self.config_entry.async_create_background_task(
             self.hass, self._async_quit_notifier(str(secret)), f"{DOMAIN}_notifier_quit"

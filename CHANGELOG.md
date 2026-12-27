@@ -2,7 +2,7 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
-## Unreleased
+## 0.6.1b1 (2026-12-27)
 
 ### 🔌 Local control
 
@@ -14,6 +14,10 @@ Every release's section below is what Home Assistant shows in the update dialog.
 - **Fixed:** On a TV whose IP Control keeps naming the last HDMI input while an app is open (a 2021 QN95A says "HDMI2" over Plex), the camera went back to that HDMI input instead of the app. The app the TV reports now wins.
 - **Fixed:** OK on the corner box's button now remembers the app under the box, so closing the camera after the button goes back to it.
 - **Fixed:** Back on the full-screen camera reopens the app underneath when the TV lands elsewhere (a 2021 QN95A always lands on Samsung TV Plus).
+
+### 📌 Corner camera and notifications
+
+- **Fixed:** The corner camera and notifications no longer stop after standby when the TV's Developer Mode is off or its host is `127.0.0.1`: the helper app is left running, because Home Assistant could not start it again (#61, thanks @PeterLinuxOSS). A 2020 or 2021 Frame still quits it for a quiet night.
 
 ## 0.6.0 (2026-12-26)
 
