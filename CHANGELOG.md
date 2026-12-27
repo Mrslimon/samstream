@@ -14,6 +14,7 @@ Every release's section below is what Home Assistant shows in the update dialog.
 - **Fixed:** On a TV whose IP Control keeps naming the last HDMI input while an app is open (a 2021 QN95A says "HDMI2" over Plex), the camera went back to that HDMI input instead of the app. The app the TV reports now wins.
 - **Fixed:** OK on the corner box's button now remembers the app under the box, so closing the camera after the button goes back to it.
 - **Fixed:** Back on the full-screen camera reopens the app underneath when the TV lands elsewhere (a 2021 QN95A always lands on Samsung TV Plus).
+- **Fixed:** A camera opened right after Back now shows even when the TV ignores the first launch because Samstream is still closing (seen on a 2021 QN95A), and Back from it still returns to the app you were watching.
 
 ## 0.6.0 (2026-12-26)
 
