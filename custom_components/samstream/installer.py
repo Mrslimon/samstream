@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 
 from aiosamstream import (
     SAMSTREAM_APP_ID,
+    DeviceInfo,
     InstallResult,
     ListedApp,
     SdbClient,
@@ -688,6 +689,16 @@ def developer_problem(developer_host: str, ha_host: str) -> tuple[str, str]:
     if developer_host == ".".join(reversed(ha_host.split("."))) != ha_host:
         return "developer_reversed", "sdb_host_reversed"
     return "developer_mode", "sdb_unreachable"
+
+
+def sdb_shut_out(info: DeviceInfo) -> bool:
+    """Tell whether the TV surely refuses sdb from Home Assistant.
+
+    Developer Mode is off, or its host is the TV itself: `127.0.0.1`, which on-TV
+    app installers need, or that backwards (see `developer_problem`). Any other
+    address may be Home Assistant's, so it does not count.
+    """
+    return not info.developer_mode or info.developer_ip in ("127.0.0.1", "1.0.0.127")
 
 
 # Unicode isolates: keep a run left-to-right inside right-to-left text.

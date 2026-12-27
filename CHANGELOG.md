@@ -2,6 +2,10 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## Unreleased
+
+- **Fixed:** The corner camera and notifications no longer stop after standby when the TV's Developer Mode is off or its host is `127.0.0.1`: the helper app is left running, because Home Assistant could not start it again (#61).
+
 ## 0.6.0 (2026-12-26)
 
 Everything since 0.5.0 in one stable release. **After updating, press *Install Samstream app* once on each TV.**
