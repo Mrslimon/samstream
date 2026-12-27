@@ -2,6 +2,10 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## Unreleased
+
+- **Fixed:** A camera opened right after Back now shows even when the TV ignores the first launch because Samstream is still closing (seen on a 2021 QN95A), and Back from it still returns to the app you were watching.
+
 ## 0.6.1b1 (2026-12-27)
 
 ### 🔌 Local control

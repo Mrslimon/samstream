@@ -60,6 +60,8 @@ class TvSession:
     seq: int = 0
     command: dict[str, Any] | None = None
     issued: float = field(default=0.0)
+    # The latest command the app was running to ask for (0: none yet).
+    asked: int = 0
 
 
 def _session(hass: HomeAssistant, entry_id: str) -> TvSession:
@@ -88,6 +90,11 @@ def current_command(
 ) -> dict[str, Any] | None:
     """Return the latest command given to this TV, if any."""
     return _session(hass, entry.entry_id).command
+
+
+def command_asked(hass: HomeAssistant, entry: SamstreamConfigEntry, seq: int) -> bool:
+    """Whether the TV app has asked for command `seq`: it is running."""
+    return _session(hass, entry.entry_id).asked >= seq
 
 
 def session_answer(
@@ -139,6 +146,9 @@ class SamstreamTvSessionView(HomeAssistantView):
                     drop_button(hass, entry.entry_id)
                 if closed is not None:
                     async_dispatcher_send(hass, signal_closed(entry.entry_id), closed)
+                else:
+                    session = _session(hass, entry.entry_id)
+                    session.asked = session.seq
                 return self.json(session_answer(hass, entry, since), headers=_CORS)
         return self.json_message("Unknown TV", HTTPStatus.NOT_FOUND, headers=_CORS)
 

@@ -121,6 +121,7 @@ from .tv_buttons import (
     offer_corner,
 )
 from .tv_session import (
+    command_asked,
     current_command,
     drop_button,
     set_command,
@@ -166,6 +167,11 @@ CORNER_SHOW_WINDOW = 60
 # `duration` counts from the first frame; if the app never reports one (a
 # stream error, an old app), the return still comes this much later.
 FIRST_FRAME_WAIT_SECONDS = 30
+# A TV can ignore a launch while Samstream is still closing after Back: a camera
+# opened this soon after it is launched again if the app has not asked for it.
+CLOSING_SECONDS = 3
+# How long the app gets to ask (a QN95A takes up to 3.6 s to start it).
+APP_START_SECONDS = 5
 # After a confirmed camera button, before `button_close` leaves the camera.
 BUTTON_CLOSE_SECONDS = 2.0
 # Local control: how long to wait for the TV to re-dial the cloud.
@@ -313,6 +319,10 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         # Counts what Samstream put on the TV: a return still waiting to act is
         # dropped once something newer has taken the screen.
         self._takeovers = 0
+        # What Back is returning to, while that return is still under way.
+        self._returning: _Interruption | None = None
+        # When the TV app last reported Back (monotonic).
+        self._closed_at: float | None = None
         # Command awaiting its first frame, and when it was asked for (debug log).
         self._awaited_frame: tuple[int, float] | None = None
 
@@ -1523,6 +1533,11 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         seq = set_command(self.hass, entry, command)
         # Noted before the launch: an open app can show it before that returns.
         self._awaited_frame = (seq, started or time.monotonic())
+        returning, self._returning = self._returning, None
+        if self._interruption is None and returning is not None:
+            # Back was just pressed and its app is not up again yet: the screen
+            # now shows where the TV landed, not what the viewer was watching.
+            self._interruption = returning
         if self._interruption is None:
             with self._timed("remember screen"):
                 self._interruption = await self._async_remember_screen(
@@ -1566,10 +1581,29 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         ):
             self._frame_seen = False
         self._play_seq, self._stream_url, self._duration = seq, stream_url, duration
+        if (
+            self._closed_at is not None
+            and time.monotonic() - self._closed_at < CLOSING_SECONDS
+        ):
+            self.hass.async_create_task(self._async_relaunch_if_ignored(seq))
         self._cancel_timed_return()
         if duration:
             wait = 0 if self._frame_seen else FIRST_FRAME_WAIT_SECONDS
             self._schedule_return(duration + wait)
+
+    async def _async_relaunch_if_ignored(self, seq: int) -> None:
+        """Open Samstream again if the TV ignored the launch right after Back."""
+        await asyncio.sleep(APP_START_SECONDS)
+        if seq != self._play_seq or command_asked(
+            self.hass, self.coordinator.config_entry, seq
+        ):
+            return
+        _LOGGER.debug(
+            "%s: the TV ignored the launch right after Back: trying again",
+            self.entity_id,
+        )
+        with contextlib.suppress(HomeAssistantError, SamstreamError):
+            await self._async_launch(SAMSTREAM_APP_ID)
 
     async def _async_media_url(self, media_id: str) -> tuple[str, str | None]:
         """Return a URL the TV can fetch (signed if it is HA's) and its MIME type."""
@@ -1842,10 +1876,13 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         if seq != self._play_seq or self._interruption is None:
             return
         interruption, self._interruption = self._interruption, None
+        self._closed_at = time.monotonic()
         self._cancel_timed_return()
         self._play_seq, self._stream_url, self._frame_seen = None, None, False
         self._show_handed_back(interruption)
         if interruption.previous_app:
+            if interruption.return_to_previous:
+                self._returning = interruption
             self.hass.async_create_task(self._async_back_to_app(interruption))
         elif interruption.art_mode:
             self.hass.async_create_task(self._async_return_to_art_mode())
@@ -1876,6 +1913,8 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             )
             with contextlib.suppress(HomeAssistantError, SamstreamError):
                 await self._async_launch(app_id)
+        if takeovers == self._takeovers:
+            self._returning = None
         if interruption.resume:
             await self._async_resume_after_back(takeovers)
 

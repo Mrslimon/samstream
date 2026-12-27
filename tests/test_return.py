@@ -433,6 +433,67 @@ async def test_a_camera_right_after_back_is_not_covered(
     assert "KEY_PLAY" not in keys(tv)
 
 
+async def test_back_from_a_camera_opened_during_the_return_reopens_the_app(
+    hass: HomeAssistant, watching_youtube: MagicMock
+) -> None:
+    """The TV landed on TV Plus meanwhile: YouTube is still what was watched."""
+    tv = watching_youtube
+    await play(hass)
+    gate = asyncio.Event()
+    real_sleep = asyncio.sleep
+
+    async def held(_seconds: float, *_args: object) -> None:
+        await gate.wait()
+
+    with patch(SLEEP, held):
+        closed(hass)
+        await real_sleep(0.05)
+        tv.foreground_app = AsyncMock(return_value=None)
+        tv.app_status = AsyncMock(return_value=replace(YOUTUBE, visible=False))
+        await play(hass)
+        gate.set()
+        await hass.async_block_till_done()
+    assert YOUTUBE.app_id not in [c.args[0] for c in tv.launch_app.await_args_list]
+
+    with patch(SLEEP, AsyncMock()):
+        closed(hass)
+        await hass.async_block_till_done()
+    tv.launch_app.assert_awaited_with(YOUTUBE.app_id)
+    assert keys(tv) == ["KEY_PAUSE", "KEY_PLAY"]
+
+
+@pytest.mark.parametrize("asked", [True, False])
+async def test_a_launch_ignored_right_after_back_is_repeated(
+    hass: HomeAssistant,
+    watching_youtube: MagicMock,
+    asked: bool,  # noqa: FBT001
+) -> None:
+    """A 2021 QN95A ignores a launch while Samstream is still closing."""
+    tv = watching_youtube
+    await play(hass)
+    with (
+        patch(SLEEP, AsyncMock()),
+        patch(
+            "custom_components.samstream.media_player.command_asked",
+            return_value=asked,
+        ),
+    ):
+        closed(hass)
+        await play(hass)
+        await hass.async_block_till_done()
+    launched = [call.args[0] for call in tv.launch_app.await_args_list]
+    assert launched == [SAMSTREAM_APP_ID] * (2 if asked else 3)
+
+
+async def test_a_camera_without_a_back_is_launched_once(
+    hass: HomeAssistant, watching_youtube: MagicMock
+) -> None:
+    with patch(SLEEP, AsyncMock()):
+        await play(hass)
+        await hass.async_block_till_done()
+    watching_youtube.launch_app.assert_awaited_once_with(SAMSTREAM_APP_ID)
+
+
 async def test_back_keeps_a_paused_app_paused(
     hass: HomeAssistant, watching_youtube: MagicMock
 ) -> None:
