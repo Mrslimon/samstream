@@ -1598,6 +1598,26 @@ async def test_saved_for_the_next_start_without_a_profile(
     assert ocf_entry.data[CONF_OCF_PROFILE] == device.profile
 
 
+@pytest.mark.parametrize(("year", "quirk"), [(2022, True), (2025, False)])
+async def test_a_saved_keep_alive_mark_is_not_used_on_new_tvs(
+    hass: HomeAssistant,
+    ocf_entry: MockConfigEntry,
+    year: int,
+    quirk: bool,  # noqa: FBT001
+) -> None:
+    coordinator = ocf_entry.runtime_data.coordinator
+    device = coordinator.ocf_device
+    info = coordinator.data.info
+    assert device is not None
+    assert info is not None
+    coordinator.async_set_updated_data(
+        replace(coordinator.data, info=replace(info, year=year))
+    )
+    device.ping_changed = True  # learned once, and saved for good
+    coordinator.async_ocf_updated(device)
+    assert device.quirk is quirk
+
+
 async def test_sign_ins_and_disconnects_reach_the_contact_log(
     hass: HomeAssistant,
     ocf_entry: MockConfigEntry,

@@ -93,6 +93,7 @@ REQUEST_TIMEOUT = 10.0
 # A TV that accepted a keep-alive sends the next one minutes later; the same ping
 # again within this means it did not take our answer.
 PING_RETRY = 30.0
+PINGS_SHOWN = 4  # keep-alive pings listed per connection
 MAX_CONNECTIONS = 8
 MAX_PENDING = 64
 # Large enough for the biggest replies (/oic/res); at 1152 the Frame dropped
@@ -147,7 +148,7 @@ def _keep_alive_answer(device: CloudDevice, body: Any) -> tuple[int, Any]:
     2.04 as success for the interval update, and IoTivity 1.2 answers 2.04 with
     `{"in": interval}`, per the #37 reporter's reading of the sources.
     """
-    if not device.ping_changed:
+    if not device.quirk:
         return VALID, None
     if isinstance(body, dict):
         values = body.get("inarray")
@@ -301,6 +302,9 @@ class CloudDevice:
         self.observe_state = True
         # Set for a TV that refuses 2.03 to its keep-alive (Tizen 6.5, issue #37).
         self.ping_changed = False
+        # Set for a TV known to want the usual answers (2023 and later): a mark
+        # learned from a repeated ping is neither set nor acted on.
+        self.standard_only = False
         self.profile: Any = None  # the device profile such a TV posted to us
         # Send this TV nothing of our own while set: no OBSERVE reads at sign-in, no
         # re-reads, no idle pings (issue #12). It still answers what the TV asks.
@@ -317,6 +321,11 @@ class CloudDevice:
         # (UTC times, no addresses): connects, how each connection ended and what
         # went over it, and every change of the TV's power state we were told of.
         self.journal: deque[dict[str, Any]] = deque(maxlen=300)
+
+    @property
+    def quirk(self) -> bool:
+        """Whether this TV gets the Tizen 6.5 keep-alive answer (#37)."""
+        return self.ping_changed and not self.standard_only
 
     def note(self, event: str, detail: str | None = None) -> None:
         """Add one line to the journal."""
@@ -675,6 +684,7 @@ class _Session:
         self._bytes_in = 0
         self._pings = 0
         self._last_ping: tuple[bytes, float] | None = None
+        self._ping_answers: list[str] = []
         self._asked: Counter[str] = Counter()
         # Requests of ours (reads, commands) and which of them the TV never answered.
         self._requests = 0
@@ -688,12 +698,18 @@ class _Session:
     def summary(self) -> str:
         """One line on this connection: its length, traffic and what the TV asked."""
         asked = ", ".join(f"{p} x{n}" for p, n in self._asked.most_common(6))
+        unanswered = sorted(
+            href for href, token in self._reads.items() if token in self._outstanding
+        )
+        named = f" ({', '.join(unanswered[:4])})" if unanswered else ""
+        pings = "; ".join(self._ping_answers)
         return (
             f"lasted {time.monotonic() - self._opened:.0f} s; we sent "
             f"{self._sent} messages ({self._bytes_out} bytes, {self._pings} of them "
             f"pings; {self._requests} requests, {len(self._outstanding)} never "
-            f"answered), the TV sent {self._received} ({self._bytes_in} bytes); "
+            f"answered{named}), the TV sent {self._received} ({self._bytes_in} bytes); "
             f"the TV asked: {asked or 'nothing'}; "
+            f"{f'its pings: {pings}; ' if pings else ''}"
             f"ended: {self._end or 'not yet'}"
         )
 
@@ -921,16 +937,25 @@ class _Session:
             # The TV's own sync GETs must be answered 2.05 (2.04 makes it drop us).
             self._reply(request, CONTENT, {}, observe=request.has(OBSERVE))
         elif path == KEEP_ALIVE:
-            self._reply(request, *_keep_alive_answer(device, body))
+            code, answer = _keep_alive_answer(device, body)
+            self._note_ping(body, code)
+            self._reply(request, code, answer)
         elif path == PUBLISH:
             self._reply(request, CHANGED, body if isinstance(body, dict) else {})
         else:
             self._reply(request, CHANGED, {})
 
+    def _note_ping(self, body: Any, code: int) -> None:
+        """Keep the first few keep-alive pings and our answers, for `summary`."""
+        if len(self._ping_answers) >= PINGS_SHOWN or not isinstance(body, dict):
+            return
+        asked = {k: body[k] for k in ("in", "inarray") if k in body}
+        self._ping_answers.append(f"{str(asked)[:40]} -> {code >> 5}.{code & 31:02d}")
+
     def _check_ping_retry(self, device: CloudDevice, ping: bytes) -> None:
         now = time.monotonic()
         last, self._last_ping = self._last_ping, (ping, now)
-        if device.ping_changed or last is None:
+        if device.standard_only or device.ping_changed or last is None:
             return
         if last[0] == ping and now - last[1] < PING_RETRY:
             device.ping_changed = True

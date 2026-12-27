@@ -166,6 +166,8 @@ def default_wol_target(host: str) -> str:
 
 # How long a silent helper app gets to come up before something is shown.
 NOTIFIER_WAKE_SECONDS = 6
+# 2022 is the newest year known to have a TV that wants the other keep-alive (#37).
+LAST_PING_QUIRK_YEAR = 2022
 
 
 class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
@@ -857,7 +859,19 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             device.profile = data[CONF_OCF_PROFILE]
         if CONF_OCF_PROFILE in data or data.get(CONF_OCF_PING_CHANGED):
             device.ping_changed = True
+        self._async_limit_ocf_quirk(device)
         device.on_note = self._async_ocf_note
+
+    @callback
+    def _async_limit_ocf_quirk(self, device: CloudDevice) -> None:
+        """Never give a 2023 or later TV the Tizen 6.5 keep-alive answer (#37).
+
+        A Tizen 9 TV repeats its ping even when the answer is right, so it gets
+        marked by mistake, then drops on 2.04; and the mark is saved for good.
+        """
+        info = self.data.info if self.data is not None else None
+        if info is not None and info.year is not None:
+            device.standard_only = info.year > LAST_PING_QUIRK_YEAR
 
     @callback
     def _async_ocf_note(self, event: str, detail: str | None) -> None:
@@ -1004,6 +1018,8 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         Not `async_set_updated_data`: that resets the poll timer, and the TV
         reports every few seconds, so the power check would never run.
         """
+        # The TV's year may only be known now, after a start with the TV off.
+        self._async_limit_ocf_quirk(_device)
         self._async_save_profile(_device)
         # A connection made during wake can inherit power=False and skip its
         # OBSERVE reads. Once REST confirmed on, register them immediately,

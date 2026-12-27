@@ -517,6 +517,30 @@ async def test_tv_that_refuses_the_keep_alive_answer(
         assert (reply.code, reply.payload) == (CHANGED, b"")
 
 
+async def test_a_new_tv_never_gets_the_other_keep_alive_answer(
+    ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
+) -> None:
+    server, device, _ = ocf_cloud
+    assert server.port
+    device.standard_only = True
+    device.ping_changed = True  # learned and saved before the year counted (#37)
+    device.profile = {"devices": [{"di": DEVICE_ID}]}
+    tv = FakeTV(server.port)
+    await tv.connect()
+    await tv.sign_in()
+    path = tuple(path_options("/oic/account/profile/device"))
+    tv.send(Message(GET, b"\x07", path))  # the saved profile is still served
+    served = await asyncio.wait_for(tv.inbox.get(), 5)
+    assert cbor.loads(served.payload) == device.profile
+    for _ in range(2):  # a repeat does not switch it either
+        reply = await tv.call("/oic/ping", {"in": 8})
+        assert (reply.code, reply.payload) == (VALID, b"")
+    assert not device.quirk
+    await tv.close()
+    await _until(lambda: device.journal[-1]["event"] == "disconnected")
+    assert "its pings: {'in': 8} -> 2.03" in device.journal[-1]["detail"]
+
+
 async def test_every_connection_subscribes_after_a_quick_redial(
     ocf_cloud: tuple[OcfCloud, CloudDevice, list[CloudDevice]],
     monkeypatch: pytest.MonkeyPatch,

@@ -4,6 +4,11 @@ Every release's section below is what Home Assistant shows in the update dialog.
 
 ## Unreleased
 
+### 🔌 Local control
+
+- **Fixed:** A TV from 2023 or later is no longer given the keep-alive answer meant for Tizen 6.5 TVs, even if Home Assistant saved that mark for it earlier (#37).
+- **Changed:** Diagnostics now show the TV's keep-alive messages, our answers, and which of our requests it left unanswered.
+
 ### 📺 Back to the app you were watching
 
 - **Fixed:** On a TV whose IP Control keeps naming the last HDMI input while an app is open (a 2021 QN95A says "HDMI2" over Plex), the camera went back to that HDMI input instead of the app. The app the TV reports now wins.
