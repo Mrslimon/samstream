@@ -2,6 +2,14 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.6.1b8 (2026-12-28)
+
+- **Security fix for 0.6.1b7:** the TV now holds no key that can open developer
+  access through the helper app. It only checks Home Assistant's signature, so
+  reading your network during an install gives nothing away. If you installed
+  the TV app from 0.6.1b7 and use `127.0.0.1` as the Developer Mode host, press
+  **Install Samstream app** once more with Home Assistant's address there.
+
 ## 0.6.1b7 (2026-12-28)
 
 - **New:** The TV app can be installed and updated while the Developer Mode host

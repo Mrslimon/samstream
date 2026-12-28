@@ -28,6 +28,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import aiohttp
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from yarl import URL
@@ -44,7 +46,7 @@ NOTIFIER_APP_ID = "org.samstream.notifier"
 NOTIFIER_PORT = 8181
 # The key file HA stamps into the .tpk; the notifier reads it from its res dir.
 NOTIFIER_KEY_FILE = "res/shared.key"
-# A second key, only for reaching sdb through the notifier (sdb_relay.py).
+# The public key that lets HA reach sdb through the notifier (sdb_relay.py).
 NOTIFIER_RELAY_KEY_FILE = "res/relay.key"
 # The notifier refuses a request whose timestamp is off by more than this; keep
 # HA's own deadline under it so a slow request fails as "stale", not a false post.
@@ -187,9 +189,25 @@ def _signed_url(  # noqa: PLR0913 - the parts of one signed request
     )
 
 
-def signed_relay_url(host: str, relay_key: str, *, now: float | None = None) -> URL:
-    """Build the signed URL of the WebSocket that leads to the TV's own sdb."""
-    return _signed_url(host, relay_key, "/sdb", ["sdb"], {}, now=now)
+def signed_relay_url(
+    host: str, key: rsa.RSAPrivateKey, audience: str, *, now: float | None = None
+) -> URL:
+    """Build the signed URL of the WebSocket that leads to the TV's own sdb.
+
+    Signed with HA's private key, not the TV secret. `audience` keeps a request
+    for one TV from working on another.
+    """
+    ts = str(int(now if now is not None else time.time()))
+    nonce = secrets.token_hex(8)
+    message = f"{ts}\n{nonce}\nsdb\n{audience}".encode()
+    sig = key.sign(message, padding.PKCS1v15(), hashes.SHA256()).hex()
+    return URL.build(
+        scheme="http",
+        host=host,
+        port=NOTIFIER_PORT,
+        path="/sdb",
+        query={"ts": ts, "nonce": nonce, "sig": sig},
+    )
 
 
 def signed_camera_url(

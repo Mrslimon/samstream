@@ -55,7 +55,7 @@ from .app_signing import (
 )
 from .const import CONF_DUID, DOMAIN
 from .notifier import NOTIFIER_APP_ID, async_notifier_alive, stamp_notifier_key
-from .sdb_relay import LOCALHOST, async_sdb_relay, relay_key
+from .sdb_relay import LOCALHOST, RelayKey, async_sdb_relay
 from .tv_settings import (
     add_package_settings,
     ensure_tv_secret,
@@ -163,7 +163,7 @@ async def _sdb(
         return
     await _async_open_notifier(hass, entry)
     async with (
-        async_sdb_relay(hass, host, relay_key(key, entry.entry_id)) as port,
+        async_sdb_relay(hass, host, RelayKey.load(key, entry.entry_id)) as port,
         _connected(hass, entry, SdbClient(LOCALHOST, key, port=port)) as client,
     ):
         yield client
@@ -529,7 +529,7 @@ async def _async_install_notifier(
         return
     # Stamp the keys first, then sign, so the signature covers them.
     secret = ensure_tv_secret(hass, entry)
-    relay = relay_key(await async_get_sdb_key(hass), entry.entry_id)
+    relay = RelayKey.load(await async_get_sdb_key(hass), entry.entry_id).stamp()
     tpk = await hass.async_add_executor_job(stamp_notifier_key, tpk, secret, relay)
     try:
         tpk = await hass.async_add_executor_job(

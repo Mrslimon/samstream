@@ -52,9 +52,12 @@ namespace Notifier
     //   POST /camera/close?..             ts, nonce, "camera/close"
     // And whether video is playing or paused (Playback.cs), signed too:
     //   GET /playback?ts=&nonce=&sig=     ts, nonce, "playback"
-    // And sdb, for a TV that lets only itself connect (SdbRelay.cs), signed with
-    // a key of its own (res/relay.key), never sent in a request, as it can install apps:
-    //   GET /sdb?ts=&nonce=&sig=          ts, nonce, "sdb"; becomes a WebSocket
+    // And sdb, for a TV that lets only itself connect (SdbRelay.cs). As it can
+    // install apps, the TV secret is not enough: sig is an RSA-SHA256 signature by
+    // Home Assistant, checked with the public key in res/relay.key, so this TV
+    // holds nothing that can sign:
+    //   GET /sdb?ts=&nonce=&sig=          ts, nonce, "sdb", this TV's name;
+    //                                     becomes a WebSocket
     //
     // The HTTP thread only enqueues; a main-loop timer dequeues and acts, so
     // NotificationManager.Post and all drawing run on the app's main thread.
@@ -79,7 +82,7 @@ namespace Notifier
         private readonly Dictionary<string, long> _seen = new Dictionary<string, long>();
         private readonly object _seenLock = new object();
         private byte[] _key;
-        private byte[] _relayKey;
+        private RelayKey _relayKey;
         private Tizen.NUI.Timer _drainTimer;
         private readonly CornerCamera _camera = new CornerCamera();
         private readonly PictureToast _toast = new PictureToast();
@@ -90,7 +93,7 @@ namespace Notifier
         {
             base.OnCreate();
             _key = LoadKey("shared.key");
-            _relayKey = LoadKey("relay.key");
+            _relayKey = RelayKey.Parse(LoadKey("relay.key"));
             Files.Wipe();
             CornerCamera.MainWindowInUse = () => _camera.InMainWindow || _toast.InMainWindow;
             CornerCamera.StayBehind();
@@ -235,7 +238,7 @@ namespace Notifier
             }
             if (path == "/sdb")
             {
-                if (!Signed(_relayKey, q["ts"], q["nonce"], q["sig"], "sdb"))
+                if (!SignedByHome(q["ts"], q["nonce"], q["sig"]))
                 {
                     Log.Error(Tag, "UNAUTHORIZED");
                     TryRespond(ctx, 401, "unauthorized");
@@ -419,14 +422,9 @@ namespace Notifier
             {
                 return false;
             }
-            if (!long.TryParse(ts, out long when))
+            if (!Fresh(ts, out long now))
             {
                 return false;
-            }
-            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            if (Math.Abs(now - when) > SkewSeconds)
-            {
-                return false; // stale or future-dated
             }
 
             string message = ts + "\n" + nonce + "\n" + string.Join("\n", fields);
@@ -442,6 +440,25 @@ namespace Notifier
             }
             // Signature is valid and fresh — accept this nonce exactly once.
             return RememberNonce(nonce, now);
+        }
+
+        private static bool Fresh(string ts, out long now)
+        {
+            now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            return long.TryParse(ts, out long when) &&
+                Math.Abs(now - when) <= SkewSeconds; // not stale or future-dated
+        }
+
+        private bool SignedByHome(string ts, string nonce, string sig)
+        {
+            if (_relayKey == null || string.IsNullOrEmpty(nonce) || string.IsNullOrEmpty(sig) ||
+                !Fresh(ts, out long now))
+            {
+                return false; // fail closed: no key installed
+            }
+            byte[] given = FromHex(sig);
+            return given != null && _relayKey.Verifies(ts + "\n" + nonce + "\nsdb", given) &&
+                RememberNonce(nonce, now);
         }
 
         // Record the nonce; false if it was already used inside the window.

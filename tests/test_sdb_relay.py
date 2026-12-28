@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import logging
+from base64 import b64decode
 from collections.abc import AsyncIterator, Generator
 from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -17,6 +18,9 @@ from aiosamstream import (
     SdbConnectionError,
     SdbError,
 )
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -24,19 +28,25 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.samstream import installer
 from custom_components.samstream.app_signing import async_save_signing
 from custom_components.samstream.const import DOMAIN
-from custom_components.samstream.notifier import NOTIFIER_APP_ID, _signature
+from custom_components.samstream.notifier import NOTIFIER_APP_ID
 from custom_components.samstream.sdb_relay import (
     LOCALHOST,
+    RelayKey,
     async_sdb_relay,
-    relay_key,
 )
 
 from .conftest import TV_INFO
 from .test_app_signing import setup_for
 
 TV = "media_player.65_neo_qled_8k"
-KEY = "relay-key"
+KEY = RelayKey(rsa.generate_private_key(65537, 2048), "one")
 PORT = 4321
+
+
+def _verify(key: RelayKey, sig: str, message: str) -> None:
+    key.private.public_key().verify(
+        bytes.fromhex(sig), message.encode(), padding.PKCS1v15(), hashes.SHA256()
+    )
 
 
 @pytest.fixture
@@ -45,7 +55,9 @@ async def notifier() -> AsyncIterator[TestServer]:
 
     async def sdb(request: web.Request) -> web.StreamResponse:
         q = request.query
-        if q["sig"] != _signature(KEY, [q["ts"], q["nonce"], "sdb"]):
+        try:
+            _verify(KEY, q["sig"], f"{q['ts']}\n{q['nonce']}\nsdb\n{KEY.audience}")
+        except InvalidSignature:
             return web.Response(status=401)
         socket = web.WebSocketResponse()
         await socket.prepare(request)
@@ -81,18 +93,26 @@ async def test_bytes_go_both_ways_until_the_tv_hangs_up(hass: HomeAssistant) -> 
 
 @pytest.mark.usefixtures("socket_enabled", "notifier")
 async def test_refused_by_the_notifier(hass: HomeAssistant) -> None:
-    async with async_sdb_relay(hass, LOCALHOST, "wrong") as port, asyncio.timeout(5):
+    async with (
+        async_sdb_relay(hass, LOCALHOST, replace(KEY, audience="other")) as port,
+        asyncio.timeout(5),
+    ):
         reader, writer = await asyncio.open_connection(LOCALHOST, port)
         assert await reader.read() == b""
         writer.close()
 
 
-def test_relay_key_is_per_tv_and_not_the_private_key() -> None:
-    key = relay_key(b"private", "one")
-    assert key == relay_key(b"private", "one")
-    assert key != relay_key(b"private", "two")
-    assert key != relay_key(b"other", "one")
-    assert "private" not in key
+def test_the_tv_gets_only_the_public_key() -> None:
+    pem = KEY.private.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    audience, modulus, exponent = RelayKey.load(pem, "two").stamp().split("\n")
+    assert audience == "two"
+    numbers = KEY.private.public_key().public_numbers()
+    assert int.from_bytes(b64decode(modulus)) == numbers.n
+    assert int.from_bytes(b64decode(exponent)) == numbers.e
 
 
 @pytest.fixture
@@ -113,7 +133,9 @@ def sdb() -> Generator[MagicMock]:
 @pytest.fixture
 def relay() -> Generator[MagicMock]:
     @contextlib.asynccontextmanager
-    async def fake(_hass: HomeAssistant, _host: str, _key: str) -> AsyncIterator[int]:
+    async def fake(
+        _hass: HomeAssistant, _host: str, _key: RelayKey
+    ) -> AsyncIterator[int]:
         yield PORT
 
     with patch.object(installer, "async_sdb_relay", side_effect=fake) as opened:
