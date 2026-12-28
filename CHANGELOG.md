@@ -2,6 +2,18 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.6.1b4 (2026-12-28)
+
+A test for the 2019 TVs that reject local control with `unknown_ca` (#34, #57,
+#64). It may not be the cause.
+
+- The local cloud's certificates now start in 1970, so a TV whose clock is
+  behind no longer sees them as not yet valid. An existing CA is re-dated with
+  the same key: paired TVs stay paired. A TV that rejected the certificate must
+  be released and paired again.
+- The debug log shows the TV's clock as its hello reports it, and how the TV
+  filed each credential (type, usage and encoding, never its data).
+
 ## 0.6.1b3 (2026-12-28)
 
 - **Fixed:** Prime Video on older TVs could show as "Other app": Samstream now also looks for its other app ID (#64).

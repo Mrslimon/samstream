@@ -24,6 +24,9 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 _CA_NAME = "Samstream Local Cloud CA"
 _VALID = dt.timedelta(days=3650)
+# Certificates start here, not "yesterday": a TV whose clock is behind treats a
+# newer one as not yet valid and answers unknown_ca (a possible cause of #34).
+_NOT_BEFORE = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
 _LOGGER = logging.getLogger(__name__)
 _PEM = serialization.Encoding.PEM
 
@@ -61,7 +64,7 @@ def generate_identity(cloud_uuid: str | None = None) -> CloudIdentity:
         .issuer_name(name)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(now - dt.timedelta(days=1))
+        .not_valid_before(_NOT_BEFORE)
         .not_valid_after(now + _VALID)
         .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
         .add_extension(
@@ -86,6 +89,30 @@ def generate_identity(cloud_uuid: str | None = None) -> CloudIdentity:
     return CloudIdentity(cloud_uuid, cert.public_bytes(_PEM), _key_pem(key))
 
 
+def _backdate(
+    cert: x509.Certificate, key: ec.EllipticCurvePrivateKey
+) -> x509.Certificate:
+    """Re-issue an older self-signed CA from `_NOT_BEFORE`, keeping its key.
+
+    A TV that already holds the old certificate still accepts what this one
+    signs, since name and key are the same.
+    """
+    if cert.not_valid_before_utc <= _NOT_BEFORE or cert.subject != cert.issuer:
+        return cert
+    builder = (
+        x509.CertificateBuilder()
+        .subject_name(cert.subject)
+        .issuer_name(cert.issuer)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(_NOT_BEFORE)
+        .not_valid_after(cert.not_valid_after_utc)
+    )
+    for extension in cert.extensions:
+        builder = builder.add_extension(extension.value, extension.critical)
+    return builder.sign(key, hashes.SHA256())
+
+
 def load_identity(ca_cert: bytes, ca_key_pem: bytes, cloud_uuid: str) -> CloudIdentity:
     """Load an existing identity (e.g. a PC-run cloud's), CA in DER or PEM."""
     cert = (
@@ -105,6 +132,7 @@ def load_identity(ca_cert: bytes, ca_key_pem: bytes, cloud_uuid: str) -> CloudId
         msg = "the CA key does not match the CA certificate"
         raise ValueError(msg)
     str(uuid.UUID(cloud_uuid))  # validates
+    cert = _backdate(cert, key)
     return CloudIdentity(cloud_uuid, cert.public_bytes(_PEM), _key_pem(key))
 
 
@@ -129,7 +157,7 @@ def issue_server_certificate(identity: CloudIdentity, host: str) -> tuple[bytes,
         .issuer_name(ca_cert.subject)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(now - dt.timedelta(days=1))
+        .not_valid_before(_NOT_BEFORE)
         .not_valid_after(now + _VALID)
         .add_extension(x509.SubjectAlternativeName([san]), critical=False)
         .add_extension(

@@ -589,16 +589,25 @@ def _trust_ca_stored(coap: _SecureCoap, ca_der: bytes) -> bool | None:
     creds = reply.get("creds") if isinstance(reply, dict) else None
     if not isinstance(creds, list):
         return None
+    found = False
     for cred in creds:
-        data = (
-            (cred.get("optionaldata") or {}).get("data")
-            if isinstance(cred, dict)
-            else None
+        if not isinstance(cred, dict):
+            continue
+        optional = cred.get("optionaldata")
+        optional = optional if isinstance(optional, dict) else {}
+        ours = optional.get("data") == ca_der
+        found = found or ours
+        # How the TV filed each credential (#34); never its data, which holds keys.
+        _LOGGER.info(
+            "onboard: TV credential type=%s usage=%s encoding=%s ours=%s",
+            cred.get("credtype"),
+            cred.get("credusage"),
+            optional.get("encoding"),
+            ours,
         )
-        if data == ca_der:
-            return True
-    _LOGGER.debug("onboard: TV credentials hold %d entries, none is our CA", len(creds))
-    return False
+    if not found:
+        _LOGGER.debug("onboard: TV holds %d credentials, none is our CA", len(creds))
+    return found
 
 
 def _install_trust_ca(

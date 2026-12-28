@@ -16,6 +16,7 @@ PRF derivation applies). It is synchronous and blocking; run it in an executor.
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import os
 import secrets
@@ -226,7 +227,23 @@ class DtlsPskClient:
         cookie = self._exchange_hello()
         self._send_second_hello(cookie)
         server_point = self._read_server_flight()
+        self._log_tv_clock()
         return self._finish(server_point)
+
+    def _log_tv_clock(self) -> None:
+        """Log the clock a TV may put in the first 4 bytes of its hello random.
+
+        mbedTLS 2.x does that; a build that randomises the field gives a date
+        that means nothing, so the raw bytes are logged too (#34).
+        """
+        raw = self._server_random[:4]
+        then = dt.datetime.fromtimestamp(int.from_bytes(raw, "big"), dt.UTC)
+        _LOGGER.info(
+            "TV clock by its DTLS hello: %s (raw %s), here: %s",
+            f"{then:%Y-%m-%d %H:%M} UTC",
+            raw.hex(),
+            f"{dt.datetime.now(dt.UTC):%Y-%m-%d %H:%M} UTC",
+        )
 
     def _exchange_hello(self) -> bytes:
         """Send the first ClientHello, return the HelloVerifyRequest cookie."""

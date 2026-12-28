@@ -1,6 +1,8 @@
 """The local OCF cloud: codecs, certificates, state, and a fake TV over TLS."""
 
 import asyncio
+import contextlib
+import datetime as dt
 import json
 import socket
 import ssl
@@ -40,6 +42,9 @@ from aiosamstream.ocf.coap_tcp import (
     path_options,
 )
 from aiosamstream.ocf.state import AUDIO, CHANNEL, CONTENT_INFO, INPUT_SOURCE, apply
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 pytestmark = pytest.mark.enable_socket
 
@@ -414,6 +419,60 @@ def test_large_frames_and_options() -> None:
     reader = FrameReader()
     assert reader.feed(bytes([0xD0])) == []  # extended length not in yet
     assert reader.feed(b"") == []
+
+
+def _old_ca() -> tuple[bytes, bytes]:
+    """A CA as earlier releases made it: valid from yesterday."""
+    identity = generate_identity()
+    key = serialization.load_pem_private_key(identity.ca_key_pem, password=None)
+    assert isinstance(key, ec.EllipticCurvePrivateKey)
+    cert = x509.load_pem_x509_certificate(identity.ca_cert_pem)
+    builder = (
+        x509.CertificateBuilder()
+        .subject_name(cert.subject)
+        .issuer_name(cert.issuer)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(dt.datetime.now(dt.UTC) - dt.timedelta(days=1))
+        .not_valid_after(cert.not_valid_after_utc)
+    )
+    for extension in cert.extensions:
+        builder = builder.add_extension(extension.value, extension.critical)
+    old = builder.sign(key, hashes.SHA256())
+    return old.public_bytes(serialization.Encoding.PEM), identity.ca_key_pem
+
+
+def test_certificates_start_in_1970() -> None:
+    chain, _ = issue_server_certificate(IDENTITY, "192.0.2.1")
+    for cert in x509.load_pem_x509_certificates(chain):
+        assert cert.not_valid_before_utc.year == 1970
+
+
+def test_an_older_ca_is_re_dated_and_still_trusted() -> None:
+    old_pem, key_pem = _old_ca()
+    identity = load_identity(old_pem, key_pem, IDENTITY.cloud_uuid)
+    new = x509.load_pem_x509_certificate(identity.ca_cert_pem)
+    old = x509.load_pem_x509_certificate(old_pem)
+    assert new.not_valid_before_utc.year == 1970
+    assert new.subject == old.subject
+    assert new.public_key() == old.public_key()
+    # Loading it again changes nothing.
+    again = load_identity(identity.ca_cert_pem, key_pem, identity.cloud_uuid)
+    assert again.ca_cert_pem == identity.ca_cert_pem
+
+    # A TV paired before the update still holds the old CA.
+    server = server_ssl_context(*issue_server_certificate(identity, "127.0.0.1"))
+    client = ssl.create_default_context(cadata=old_pem.decode())
+    to_server, to_client = ssl.MemoryBIO(), ssl.MemoryBIO()
+    ends = [
+        client.wrap_bio(to_client, to_server, server_hostname="127.0.0.1"),
+        server.wrap_bio(to_server, to_client, server_side=True),
+    ]
+    for _ in range(4):
+        for end in ends:
+            with contextlib.suppress(ssl.SSLWantReadError):
+                end.do_handshake()
+    assert ends[0].getpeercert()
 
 
 def test_certificate_for_a_host_name() -> None:

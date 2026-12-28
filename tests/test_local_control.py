@@ -1698,3 +1698,18 @@ async def test_live_tv_content_overrides_old_hdmi_input(
     state = hass.states.get(player)
     assert state.attributes["source"] == "HDMI 1"
     assert "media_channel" not in state.attributes
+
+
+async def test_a_re_dated_ca_is_saved_once(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    """A stored CA from an earlier release is re-dated and kept (#34)."""
+    identity = generate_identity()
+    stored = CloudSettings(identity).to_store()
+    hass_storage[f"{DOMAIN}.ocf_cloud"] = {
+        "version": 1,
+        "key": f"{DOMAIN}.ocf_cloud",
+        "data": {**stored, "ca_cert": stored["ca_cert"] + "\n"},  # "differs"
+    }
+    await async_get_service(hass).async_load()
+    assert hass_storage[f"{DOMAIN}.ocf_cloud"]["data"]["ca_cert"] == stored["ca_cert"]

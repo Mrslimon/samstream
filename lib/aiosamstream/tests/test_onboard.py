@@ -7,6 +7,7 @@ fake session that stands in for an open DTLS channel.
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Callable, Sequence
 from types import SimpleNamespace
@@ -424,6 +425,20 @@ def test_trust_ca_falls_back_to_the_ocf_name_when_missing() -> None:
     coap = _CredCoap({"oic.sec.cred.trustca"})
     _install(coap)
     assert coap.names == ["trust_ca", "oic.sec.cred.trustca"]
+
+
+def test_each_tv_credential_is_logged_without_its_data(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, "aiosamstream.ocf.onboard")
+    coap = _CredCoap({"trust_ca"})
+    coap.stored.append(
+        {"credtype": 1, "privatedata": {"data": b"SECRET"}, "credusage": None}
+    )
+    _install(coap)
+    assert "type=1 usage=None encoding=None ours=False" in caplog.text
+    assert "usage=trust_ca encoding=oic.sec.encoding.der ours=True" in caplog.text
+    assert "SECRET" not in caplog.text
 
 
 def test_trust_ca_is_written_once_when_the_tv_cannot_be_read_back() -> None:

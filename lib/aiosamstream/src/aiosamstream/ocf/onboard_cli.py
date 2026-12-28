@@ -14,6 +14,7 @@ imported, so the tool also runs from a zip without the rest of the package.
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -119,6 +120,9 @@ def main(
     args = parser.parse_args(arguments)
     if args.command is None:
         parser.error("choose onboard or release")
+    # Print what the TV reports (its clock, how it filed our certificate).
+    logging.basicConfig(format="    %(message)s")
+    logging.getLogger("aiosamstream").setLevel(logging.INFO)
     try:
         return _onboard(args) if args.command == "onboard" else _release(args)
     except OcfError as err:

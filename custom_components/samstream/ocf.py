@@ -144,6 +144,9 @@ class OcfService:
                 self.settings = await self.hass.async_add_executor_job(
                     CloudSettings.from_store, data
                 )
+                # An older CA is re-dated on load: keep that one from now on.
+                if self.settings.to_store()["ca_cert"] != data["ca_cert"]:
+                    await self.store.async_save(self.settings.to_store())
             else:
                 identity = await self.hass.async_add_executor_job(generate_identity)
                 self.settings = CloudSettings(identity)
