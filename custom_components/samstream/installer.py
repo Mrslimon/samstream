@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import zipfile
@@ -53,7 +54,8 @@ from .app_signing import (
     async_save_signing,
 )
 from .const import CONF_DUID, DOMAIN
-from .notifier import NOTIFIER_APP_ID, stamp_notifier_key
+from .notifier import NOTIFIER_APP_ID, async_notifier_alive, stamp_notifier_key
+from .sdb_relay import LOCALHOST, async_sdb_relay, relay_key
 from .tv_settings import (
     add_package_settings,
     ensure_tv_secret,
@@ -76,6 +78,12 @@ BUNDLED_LEGACY_PACKAGE = Path(__file__).parent / "bundled" / "samstream-legacy.w
 BUNDLED_NOTIFIER = Path(__file__).parent / "bundled" / "notifier.tpk"
 # The notifier is a Tizen .NET app, which Samsung TVs run from Tizen 4.0 (2018).
 NOTIFIER_MIN_TIZEN = (4, 0)
+# Opening Samstream starts the notifier: how often to open it, and how often to
+# look whether the notifier is up each time.
+_NOTIFIER_OPENS = 3
+_NOTIFIER_CHECKS = 8
+_NOTIFIER_QUIET_CHECKS = 4
+_NOTIFIER_CHECK_SECONDS = 1
 # Issued with the distributor certificate; Tizen Studio and Apps2Samsung keep it
 # in the same folder.
 DEVICE_PROFILE_NAME = "device-profile.xml"
@@ -143,9 +151,68 @@ async def resolve_package_path(hass: HomeAssistant, path: str) -> Path:
 async def _sdb(
     hass: HomeAssistant, entry: SamstreamConfigEntry
 ) -> AsyncIterator[SdbClient]:
-    """Yield a connected sdb client; a refused connection raises the repair issue."""
+    """Yield a connected sdb client; a refused connection raises the repair issue.
+
+    A TV whose Developer Mode host is itself is reached through the notifier.
+    """
     key = await async_get_sdb_key(hass)
-    client = SdbClient(entry.data[CONF_HOST], key)
+    host = entry.data[CONF_HOST]
+    if not sdb_only_from_the_tv(entry):
+        async with _connected(hass, entry, SdbClient(host, key)) as client:
+            yield client
+        return
+    await _async_open_notifier(hass, entry)
+    async with (
+        async_sdb_relay(hass, host, relay_key(key, entry.entry_id)) as port,
+        _connected(hass, entry, SdbClient(LOCALHOST, key, port=port)) as client,
+    ):
+        yield client
+
+
+def sdb_only_from_the_tv(entry: SamstreamConfigEntry) -> bool:
+    """Tell whether the TV takes sdb connections from itself alone."""
+    data = entry.runtime_data.coordinator.data
+    info = data.info if data else None
+    return info is not None and info.developer_mode and info.developer_ip in _TV_ITSELF
+
+
+async def _async_open_notifier(
+    hass: HomeAssistant, entry: SamstreamConfigEntry
+) -> bool:
+    """Start the notifier without sdb, quietly if the TV lets us.
+
+    Otherwise Samstream starts it, but only as it opens, and the TV may still be
+    busy replacing the notifier just then, so it is opened more than once if need be.
+    """
+    host = entry.data[CONF_HOST]
+    if await async_notifier_alive(hass, host):
+        return True
+    for _ in range(_NOTIFIER_OPENS):
+        if not await _async_launch_notifier(entry):
+            break
+        for _ in range(_NOTIFIER_QUIET_CHECKS):
+            await asyncio.sleep(_NOTIFIER_CHECK_SECONDS)
+            if await async_notifier_alive(hass, host):
+                return True
+    tv = entry.runtime_data.coordinator.tv
+    for _ in range(_NOTIFIER_OPENS):
+        alive = False
+        with contextlib.suppress(SamstreamError):
+            await tv.launch_app(SAMSTREAM_APP_ID)
+            for _ in range(_NOTIFIER_CHECKS):
+                await asyncio.sleep(_NOTIFIER_CHECK_SECONDS)
+                if alive := await async_notifier_alive(hass, host):
+                    break
+            await tv.close_app(SAMSTREAM_APP_ID)
+        if alive:
+            return True
+    return False
+
+
+@contextlib.asynccontextmanager
+async def _connected(
+    hass: HomeAssistant, entry: SamstreamConfigEntry, client: SdbClient
+) -> AsyncIterator[SdbClient]:
     try:
         await client.connect()
     except SdbConnectionError as err:
@@ -460,9 +527,10 @@ async def _async_install_notifier(
     except OSError:
         _LOGGER.warning("No bundled notifier at %s; skipping", BUNDLED_NOTIFIER)
         return
-    # Stamp the TV secret first, then sign, so the signature covers the key.
+    # Stamp the keys first, then sign, so the signature covers them.
     secret = ensure_tv_secret(hass, entry)
-    tpk = await hass.async_add_executor_job(stamp_notifier_key, tpk, secret)
+    relay = relay_key(await async_get_sdb_key(hass), entry.entry_id)
+    tpk = await hass.async_add_executor_job(stamp_notifier_key, tpk, secret, relay)
     try:
         tpk = await hass.async_add_executor_job(
             sign_wgt, tpk, setup.author, setup.distributor
@@ -474,14 +542,34 @@ async def _async_install_notifier(
         await _install_notifier_replacing_other_author(
             sdb, tpk, entry, setup.device_profile
         )
-    except SdbError as err:
-        _LOGGER.warning(
-            "Notifier install on %s failed (web-app notice still works): %s",
-            entry.title,
-            err,
+    except (SdbError, OSError) as err:
+        if not sdb_only_from_the_tv(entry):
+            _LOGGER.warning(
+                "Notifier install on %s failed (web-app notice still works): %s",
+                entry.title,
+                err,
+            )
+            return
+        if AUTHOR_MISMATCH in str(err):
+            _LOGGER.warning(
+                "The notifier on %s was signed by another certificate and is kept. "
+                "Set the Developer Mode host to Home Assistant once and install again",
+                entry.title,
+            )
+            return
+        # The TV stops the old notifier to replace it, and with it goes the
+        # connection it carries, so the TV cannot say how it ended.
+        _LOGGER.info(
+            "The notifier on %s went away while being replaced: %s", entry.title, err
         )
-        return
-    _LOGGER.info("Installed %s on %s", NOTIFIER_APP_ID, entry.title)
+    else:
+        _LOGGER.info("Installed %s on %s", NOTIFIER_APP_ID, entry.title)
+    if sdb_only_from_the_tv(entry) and not await _async_open_notifier(hass, entry):
+        _LOGGER.warning(
+            "The notifier on %s did not start again after the update. Open "
+            "Samstream on the TV once",
+            entry.title,
+        )
 
 
 async def async_start_notifier(
@@ -495,6 +583,8 @@ async def async_start_notifier(
     """
     if await async_load_signing(hass) is None:
         return False
+    if sdb_only_from_the_tv(entry):
+        return await _async_launch_notifier(entry)
     key = await async_get_sdb_key(hass)
     try:
         async with SdbClient(entry.data[CONF_HOST], key) as sdb:
@@ -524,11 +614,15 @@ async def _async_launch_notifier(entry: SamstreamConfigEntry) -> bool:
 async def _install_notifier_replacing_other_author(
     sdb: SdbClient, tpk: bytes, entry: SamstreamConfigEntry, profile: bytes | None
 ) -> InstallResult:
-    """Install the notifier; replace a copy signed by another author first."""
+    """Install the notifier; replace a copy signed by another author first.
+
+    Not when the notifier itself carries the connection: removing it would cut
+    that off, and nothing could put it back.
+    """
     try:
         return await sdb.install(tpk, NOTIFIER_APP_ID, device_profile=profile)
     except SdbError as err:
-        if AUTHOR_MISMATCH not in str(err):
+        if AUTHOR_MISMATCH not in str(err) or sdb_only_from_the_tv(entry):
             raise
     _LOGGER.warning(
         "Notifier on %s was signed by another author certificate; reinstalling",
@@ -708,6 +802,11 @@ def developer_problem(developer_host: str, ha_host: str) -> tuple[str, str]:
     return "developer_mode", "sdb_unreachable"
 
 
+# The Developer Mode host that lets in the TV alone; some TVs store it backwards
+# (see `developer_problem`).
+_TV_ITSELF = (LOCALHOST, "1.0.0.127")
+
+
 def sdb_shut_out(info: DeviceInfo) -> bool:
     """Tell whether the TV surely refuses sdb from Home Assistant.
 
@@ -715,7 +814,7 @@ def sdb_shut_out(info: DeviceInfo) -> bool:
     app installers need, or that backwards (see `developer_problem`). Any other
     address may be Home Assistant's, so it does not count.
     """
-    return not info.developer_mode or info.developer_ip in ("127.0.0.1", "1.0.0.127")
+    return not info.developer_mode or info.developer_ip in _TV_ITSELF
 
 
 # Unicode isolates: keep a run left-to-right inside right-to-left text.

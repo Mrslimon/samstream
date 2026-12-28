@@ -26,7 +26,7 @@ from custom_components.samstream.app_signing import (
 )
 from custom_components.samstream.const import DOMAIN
 
-from .conftest import NETFLIX, YOUTUBE
+from .conftest import NETFLIX, TV_INFO, YOUTUBE
 from .test_app_signing import ACCOUNT, DUID, identity, setup_for
 
 UPDATE = "update.65_neo_qled_8k_samstream_tv_app"
@@ -221,6 +221,27 @@ async def test_auto_update_installs_newer_app_once(
     # Tried once for 0.1.0; a failure leaves it to the update entity.
     install.assert_awaited_once()
     assert hass.states.get(UPDATE).state == "on"
+
+
+@pytest.mark.parametrize(
+    ("developer_ip", "tries"), [("127.0.0.1", 0), ("192.168.1.5", 1)]
+)
+async def test_auto_update_leaves_a_tv_only_host_alone(  # noqa: PLR0913, PLR0917
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    signing: None,
+    developer_ip: str,
+    tries: int,
+) -> None:
+    """Its app on screen may be one HA does not know, so nothing opens by itself."""
+    mock_tv.device_info.return_value = replace(TV_INFO, developer_ip=developer_ip)
+    with patch(
+        "custom_components.samstream.update.async_install_package", AsyncMock()
+    ) as install:
+        await _setup(hass, mock_entry, mock_tv, installed="0.0.1")
+        await _poll(hass)
+    assert install.await_count == tries
 
 
 async def test_auto_update_waits_while_samstream_is_on_screen(

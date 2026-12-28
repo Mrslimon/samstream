@@ -52,6 +52,9 @@ namespace Notifier
     //   POST /camera/close?..             ts, nonce, "camera/close"
     // And whether video is playing or paused (Playback.cs), signed too:
     //   GET /playback?ts=&nonce=&sig=     ts, nonce, "playback"
+    // And sdb, for a TV that lets only itself connect (SdbRelay.cs), signed with
+    // a key of its own (res/relay.key), never sent in a request, as it can install apps:
+    //   GET /sdb?ts=&nonce=&sig=          ts, nonce, "sdb"; becomes a WebSocket
     //
     // The HTTP thread only enqueues; a main-loop timer dequeues and acts, so
     // NotificationManager.Post and all drawing run on the app's main thread.
@@ -76,6 +79,7 @@ namespace Notifier
         private readonly Dictionary<string, long> _seen = new Dictionary<string, long>();
         private readonly object _seenLock = new object();
         private byte[] _key;
+        private byte[] _relayKey;
         private Tizen.NUI.Timer _drainTimer;
         private readonly CornerCamera _camera = new CornerCamera();
         private readonly PictureToast _toast = new PictureToast();
@@ -85,7 +89,8 @@ namespace Notifier
         protected override void OnCreate()
         {
             base.OnCreate();
-            _key = LoadKey();
+            _key = LoadKey("shared.key");
+            _relayKey = LoadKey("relay.key");
             Files.Wipe();
             CornerCamera.MainWindowInUse = () => _camera.InMainWindow || _toast.InMainWindow;
             CornerCamera.StayBehind();
@@ -149,7 +154,7 @@ namespace Notifier
 
         // Read the per-TV shared secret HA stamps into the package at install.
         // Missing/empty key -> null -> the listener refuses every post.
-        private static byte[] LoadKey()
+        private static byte[] LoadKey(string file)
         {
             try
             {
@@ -158,7 +163,7 @@ namespace Notifier
                 {
                     return null;
                 }
-                string path = System.IO.Path.Combine(res, "shared.key");
+                string path = System.IO.Path.Combine(res, file);
                 if (!File.Exists(path))
                 {
                     return null;
@@ -226,6 +231,23 @@ namespace Notifier
                     return;
                 }
                 TryRespond(ctx, 200, _playback.Json());
+                return;
+            }
+            if (path == "/sdb")
+            {
+                if (!Signed(_relayKey, q["ts"], q["nonce"], q["sig"], "sdb"))
+                {
+                    Log.Error(Tag, "UNAUTHORIZED");
+                    TryRespond(ctx, 401, "unauthorized");
+                    return;
+                }
+                if (!ctx.Request.IsWebSocketRequest)
+                {
+                    TryRespond(ctx, 400, "bad request");
+                    return;
+                }
+                // Lasts as long as an install; this thread goes on listening.
+                _ = SdbRelay.RunAsync(ctx, (status, body) => TryRespond(ctx, status, body));
                 return;
             }
             if (path == "/quit")
@@ -383,7 +405,12 @@ namespace Notifier
         // covers ts, nonce and then `fields`, joined by newlines.
         private bool Authorized(string ts, string nonce, string sig, params string[] fields)
         {
-            if (_key == null)
+            return Signed(_key, ts, nonce, sig, fields);
+        }
+
+        private bool Signed(byte[] key, string ts, string nonce, string sig, params string[] fields)
+        {
+            if (key == null)
             {
                 return false; // fail closed: no key installed
             }
@@ -404,7 +431,7 @@ namespace Notifier
 
             string message = ts + "\n" + nonce + "\n" + string.Join("\n", fields);
             byte[] expected;
-            using (var mac = new HMACSHA256(_key))
+            using (var mac = new HMACSHA256(key))
             {
                 expected = mac.ComputeHash(Encoding.UTF8.GetBytes(message));
             }

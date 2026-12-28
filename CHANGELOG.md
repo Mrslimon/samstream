@@ -2,6 +2,14 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.6.1b7 (2026-12-28)
+
+- **New:** The TV app can be installed and updated while the Developer Mode host
+  stays `127.0.0.1`, through the helper app that is already on the TV (#61,
+  thanks @PeterLinuxOSS). The first version with this still has to be installed
+  the old way, with Home Assistant's address: press **Install Samstream app**
+  once, then set the host back.
+
 ## 0.6.1b6 (2026-12-28)
 
 For TVs that pair for local control but never connect (#67).
@@ -11,6 +19,7 @@ For TVs that pair for local control but never connect (#67).
   probably will not connect.
 - The "TV did not connect" screen says what to do: add the TV in SmartThings,
   delete it there, then set up local control again.
+
 
 ## 0.6.1b5 (2026-12-28)
 
