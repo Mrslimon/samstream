@@ -20,8 +20,12 @@ into `config/custom_components/`, then do steps 2 and 3.
 
 ### Installing the TV app with another tool
 
-If your TV's Developer Mode host is `127.0.0.1` (TV-Store), Home Assistant cannot reach it to
-install. Run **Developer tools → Actions → `samstream.export_app`** for the TV (admins only). A
+If your TV's Developer Mode host is `127.0.0.1` (TV-Store), Home Assistant cannot reach it for the
+first install. Set the host to Home Assistant's address once, press **Install Samstream app**, and
+set it back: later updates go through the helper app on the TV. Start those yourself, from the
+update entity or the button: Samstream may open for a few seconds.
+
+To never change the host, run **Developer tools → Actions → `samstream.export_app`** for the TV (admins only). A
 notification gives a download link for `Samstream.wgt`, unsigned and with this TV's settings.
 If Home Assistant installed Samstream on the TV before, delete it there first: the TV refuses
 a copy signed by someone else. Sign and install it with your tool, and repeat after an update that changes the TV app. It holds

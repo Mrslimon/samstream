@@ -26,6 +26,7 @@ from custom_components.samstream.notifier import (
     CAMERA_FIELDS,
     IMAGE_FIELDS,
     NOTIFIER_KEY_FILE,
+    NOTIFIER_RELAY_KEY_FILE,
     PLAYBACK_STATES,
     Playback,
     async_camera_message,
@@ -80,9 +81,10 @@ def test_stamp_notifier_key_writes_the_shared_key() -> None:
     with zipfile.ZipFile(src, "w") as z:
         z.writestr("author-signature.xml", "<x/>")
         z.writestr(NOTIFIER_KEY_FILE, "stale")
-    stamped = stamp_notifier_key(src.getvalue(), SECRET)
+    stamped = stamp_notifier_key(src.getvalue(), SECRET, "relay")
     with zipfile.ZipFile(io.BytesIO(stamped)) as z:
         assert z.read(NOTIFIER_KEY_FILE).decode() == SECRET
+        assert z.read(NOTIFIER_RELAY_KEY_FILE).decode() == "relay"
         assert z.read("author-signature.xml").decode() == "<x/>"
         # The key appears once, not duplicated.
         assert z.namelist().count(NOTIFIER_KEY_FILE) == 1

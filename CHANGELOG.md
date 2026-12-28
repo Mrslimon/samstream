@@ -2,6 +2,10 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## Unreleased
+
+- **New:** The TV app can be installed and updated while the Developer Mode host stays `127.0.0.1`, through the helper app that is already on the TV. The first version with this still has to be installed the old way, with Home Assistant's address (#61).
+
 ## 0.6.1b5 (2026-12-28)
 
 - **Fixed:** On older TVs the first corner camera or picture after the helper app started could stay invisible (#62).

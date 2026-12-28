@@ -44,6 +44,8 @@ NOTIFIER_APP_ID = "org.samstream.notifier"
 NOTIFIER_PORT = 8181
 # The key file HA stamps into the .tpk; the notifier reads it from its res dir.
 NOTIFIER_KEY_FILE = "res/shared.key"
+# A second key, only for reaching sdb through the notifier (sdb_relay.py).
+NOTIFIER_RELAY_KEY_FILE = "res/relay.key"
 # The notifier refuses a request whose timestamp is off by more than this; keep
 # HA's own deadline under it so a slow request fails as "stale", not a false post.
 _SKEW_SECONDS = 30
@@ -183,6 +185,11 @@ def _signed_url(  # noqa: PLR0913 - the parts of one signed request
         path=path,
         query={**query, "ts": ts, "nonce": nonce, "sig": sig},
     )
+
+
+def signed_relay_url(host: str, relay_key: str, *, now: float | None = None) -> URL:
+    """Build the signed URL of the WebSocket that leads to the TV's own sdb."""
+    return _signed_url(host, relay_key, "/sdb", ["sdb"], {}, now=now)
 
 
 def signed_camera_url(
@@ -394,20 +401,22 @@ async def async_post_native(  # noqa: PLR0913 - one argument per notification fi
         return False
 
 
-def stamp_notifier_key(tpk: bytes, secret: str) -> bytes:
-    """Return the notifier package with the TV's shared key written into it.
+def stamp_notifier_key(tpk: bytes, secret: str, relay_key: str) -> bytes:
+    """Return the notifier package with this TV's two keys written into it.
 
     Mirrors how the web app's `samstream.json` is added — a pure zip rewrite, so
     no .NET toolchain is needed in HA. The notifier reads `res/shared.key` and
     refuses every post when it is absent, so stamping is what lets HA in.
     """
+    keys = {NOTIFIER_KEY_FILE: secret, NOTIFIER_RELAY_KEY_FILE: relay_key}
     out = io.BytesIO()
     with (
         zipfile.ZipFile(io.BytesIO(tpk)) as source,
         zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target,
     ):
         for item in source.infolist():
-            if item.filename != NOTIFIER_KEY_FILE:
+            if item.filename not in keys:
                 target.writestr(item, source.read(item))
-        target.writestr(NOTIFIER_KEY_FILE, secret)
+        for name, key in keys.items():
+            target.writestr(name, key)
     return out.getvalue()

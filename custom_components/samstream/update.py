@@ -24,7 +24,7 @@ from .app_signing import async_load_signing
 from .const import CONF_AUTO_UPDATE, TV_HOME_APP
 from .coordinator import SamstreamCoordinator
 from .entity import SamstreamEntity
-from .installer import async_install_package
+from .installer import async_install_package, sdb_only_from_the_tv
 
 _LOGGER = logging.getLogger(__name__)
 # Without app signing set up, look again this often (not on every poll).
@@ -112,6 +112,9 @@ class SamstreamAppUpdate(SamstreamEntity, UpdateEntity):
             # Samstream on screen (a camera or message), another app or an input:
             # the install sends the TV to Home, so wait for Home or Art Mode.
             and self._screen_idle()
+            # Going through the notifier may open Samstream, and such a TV has apps
+            # from other places, which are not known here: idle is only a guess.
+            and not sdb_only_from_the_tv(coordinator.config_entry)
             and not coordinator.installing
             and time.monotonic() >= self._recheck_signing_at
             and _newer(latest, installed)
