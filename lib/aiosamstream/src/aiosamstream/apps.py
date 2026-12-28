@@ -22,6 +22,7 @@ KNOWN_APPS: Final[dict[str, str]] = {
     YOUTUBE_APP_ID: "YouTube",
     "3201907018807": "Netflix",
     "3201910019365": "Prime Video",
+    "3201512006785": "Prime Video",  # the ID older TVs use (#64)
     "3201901017640": "Disney+",
     "3201606009684": "Spotify",
     "3201807016597": "Apple TV",

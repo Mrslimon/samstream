@@ -2,6 +2,10 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.6.1b3 (2026-12-28)
+
+- **Fixed:** Prime Video on older TVs could show as "Other app": Samstream now also looks for its other app ID (#64).
+
 ## 0.6.1b2 (2026-12-27)
 
 - **Fixed:** A camera opened right after Back now shows even when the TV ignores the first launch because Samstream is still closing (seen on a 2021 QN95A), and Back from it still returns to the app you were watching.
