@@ -445,3 +445,34 @@ def test_trust_ca_is_written_once_when_the_tv_cannot_be_read_back() -> None:
     coap = _CredCoap(set(), readable=False)
     _install(coap)
     assert coap.names == ["trust_ca"]
+
+
+class _SetupCoap:
+    """A TV that keeps the cloud address while its setup status follows `states`."""
+
+    def __init__(self, *states: int) -> None:
+        self.states = list(states)
+        self.conf: dict[str, object] = {}
+
+    def post(self, href: str, body: dict[str, object], **_: object) -> None:
+        if href == onboard.CLOUD_CONF:
+            self.conf = body
+
+    def get(self, href: str) -> dict[str, object]:
+        if href == onboard.CLOUD_CONF:
+            return self.conf
+        return {"ps": self.states.pop(0) if len(self.states) > 1 else self.states[0]}
+
+
+@pytest.mark.parametrize(
+    ("states", "warned"), [((0,), True), ((0, 0, 0, 0, 0, 4), False), ((2,), False)]
+)
+def test_point_cloud_warns_about_a_tv_without_network_setup(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    states: tuple[int, ...],
+    warned: bool,
+) -> None:
+    monkeypatch.setattr(onboard.time, "sleep", lambda _: None)
+    onboard._point_cloud(_SetupCoap(*states), "coaps+tcp://x:5684", "token")  # noqa: SLF001
+    assert ("will probably not connect" in caplog.text) is warned

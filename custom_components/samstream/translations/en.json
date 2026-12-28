@@ -89,7 +89,7 @@
       },
       "local_control_trouble": {
         "title": "The TV did not connect",
-        "description": "{name} has not connected to Home Assistant yet. The usual reasons:\n\n- **The TV cannot reach Home Assistant on the cloud port (TCP 5684).** Home Assistant must be on the TV's network — in Docker use host networking — and a firewall must let the port in. **Settings → Repairs** shows it when Home Assistant detects the problem.\n- **Home Assistant does not know its own address on your network.** Set it in **Settings → System → Network**.\n- **It is still set up in SmartThings** on another phone or account. Remove it there first.\n- **The TV was unplugged**, so it lost the setup. Turn it on, then try again for a fresh PIN.",
+        "description": "{name} has not connected to Home Assistant yet. The usual reasons:\n\n- **The TV has not done its network setup**, which can happen after a restart. Add it in the SmartThings app, delete it there, then set up local control again without unplugging it.\n- **The TV cannot reach Home Assistant on the cloud port (TCP 5684).** Home Assistant must be on the TV's network — in Docker use host networking — and a firewall must let the port in. **Settings → Repairs** shows it when Home Assistant detects the problem.\n- **Home Assistant does not know its own address on your network.** Set it in **Settings → System → Network**.\n- **It is still set up in SmartThings** on another phone or account. Remove it there first.\n- **The TV was unplugged**, so it lost the setup. Turn it on, then try again for a fresh PIN.",
         "menu_options": {
           "local_control_connect": "Try again",
           "local_control_lan": "Use the LAN helper on a computer",
@@ -356,7 +356,7 @@
       },
       "local_control_trouble": {
         "title": "The TV did not connect",
-        "description": "{name} has not connected to Home Assistant yet. The usual reasons:\n\n- **The TV cannot reach Home Assistant on the cloud port (TCP 5684).** Home Assistant must be on the TV's network — in Docker use host networking — and a firewall must let the port in. **Settings → Repairs** shows it when Home Assistant detects the problem.\n- **Home Assistant does not know its own address on your network.** Set it in **Settings → System → Network**.\n- **It is still set up in SmartThings** on another phone or account. Remove it there first.\n- **The TV was unplugged**, so it lost the setup. Turn it on, then try again for a fresh PIN.",
+        "description": "{name} has not connected to Home Assistant yet. The usual reasons:\n\n- **The TV has not done its network setup**, which can happen after a restart. Add it in the SmartThings app, delete it there, then set up local control again without unplugging it.\n- **The TV cannot reach Home Assistant on the cloud port (TCP 5684).** Home Assistant must be on the TV's network — in Docker use host networking — and a firewall must let the port in. **Settings → Repairs** shows it when Home Assistant detects the problem.\n- **Home Assistant does not know its own address on your network.** Set it in **Settings → System → Network**.\n- **It is still set up in SmartThings** on another phone or account. Remove it there first.\n- **The TV was unplugged**, so it lost the setup. Turn it on, then try again for a fresh PIN.",
         "menu_options": {
           "local_control_connect": "Try again",
           "local_control_lan": "Use the LAN helper on a computer",

@@ -665,6 +665,9 @@ def _add_cloud_ace(coap: _SecureCoap, obt_uuid: str, cloud_uuid: str) -> None:
 # EasySetup `ps` values seen once the TV is dialing the cloud (docs 14.7, section 6).
 _PS_DIALING = frozenset({4, 8})
 _KICKS = 3  # cis writes to try (docs 14.7)
+# `ps` before the TV's network setup step (docs 14.4): it does not dial from these.
+_PS_NOT_SET_UP = frozenset({0, 1})
+_PS_LOOKS = 5  # more reads, 2 s apart, in case the TV is only slow
 
 
 def _easy_setup_state(coap: _SecureCoap) -> int | None:
@@ -688,6 +691,9 @@ def _point_cloud(coap: _SecureCoap, cis: str, access_token: str) -> None:
         "x.com.samsung.refreshtoken": access_token,
         "x.com.samsung.iatt": 1,
     }
+    _LOGGER.info(
+        "onboard: EasySetup ps=%s before the cloud address", _easy_setup_state(coap)
+    )
     for attempt in range(_KICKS):
         session_id = f"samstream{int(time.time() * 10) % 1000000:06d}"
         begin = {_PROV + "sessionid": session_id}
@@ -705,10 +711,32 @@ def _point_cloud(coap: _SecureCoap, cis: str, access_token: str) -> None:
             # A stored cis is not enough on some TVs (2019 Tizen 5, #34): the
             # TV only dials once EasySetup ps has moved on (docs 14.7 needed up
             # to three writes). Keep kicking while ps has not moved.
-            if ps is None or ps in _PS_DIALING or attempt == _KICKS - 1:
+            if ps is None or ps in _PS_DIALING:
+                return
+            if attempt == _KICKS - 1:
+                _watch_setup_state(coap, ps)
                 return
     msg = "the TV did not store the cloud address (cis); retry after re-provisioning"
     raise OcfOnboardError(msg)
+
+
+def _watch_setup_state(coap: _SecureCoap, ps: int) -> None:
+    """Wait a little for a TV still short of its network setup, and say so (#67)."""
+    state: int | None = ps
+    for _ in range(_PS_LOOKS):
+        if state not in _PS_NOT_SET_UP:
+            break
+        time.sleep(2)
+        state = _easy_setup_state(coap)
+    if state in _PS_NOT_SET_UP:
+        _LOGGER.warning(
+            "onboard: the TV stored the cloud address but its setup status is "
+            "still ps=%s, so it will probably not connect. Add the TV in the "
+            "SmartThings app, delete it there, then set up local control again",
+            state,
+        )
+    else:
+        _LOGGER.info("onboard: EasySetup ps=%s after waiting", state)
 
 
 def _is_unowned(ip: str) -> bool:

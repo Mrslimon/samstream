@@ -2,6 +2,16 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.6.1b6 (2026-12-28)
+
+For TVs that pair for local control but never connect (#67).
+
+- The log shows the TV's setup status before and after the cloud address is
+  written, waits a little longer when the TV has not moved, and warns when it
+  probably will not connect.
+- The "TV did not connect" screen says what to do: add the TV in SmartThings,
+  delete it there, then set up local control again.
+
 ## 0.6.1b5 (2026-12-28)
 
 - **Fixed:** On older TVs the first corner camera or picture after the helper app started could stay invisible (#62).
