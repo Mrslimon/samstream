@@ -348,6 +348,8 @@ namespace Notifier
             _fade.Start();
         }
 
+        public bool InMainWindow => _window != null && _window == Window.Instance;
+
         // Take the card down and free everything it held.
         public void Close()
         {

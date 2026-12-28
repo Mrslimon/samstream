@@ -82,6 +82,11 @@ namespace Notifier
         private Action<Action> _post;
         private DateTime _buttonArmed;
 
+        // Set by Program: a box or a card is in the app's own window now.
+        internal static Func<bool> MainWindowInUse = () => false;
+
+        public bool InMainWindow => _window != null && _window == Window.Instance;
+
         public static bool KnownSize(string size) => Sizes.ContainsKey(size);
 
         public static bool KnownTextSize(string size) => TextSizes.ContainsKey(size);
@@ -97,8 +102,14 @@ namespace Notifier
         // every app. Left in front, the TV counts this app as the one on screen
         // when Samstream wakes it, and Home Assistant cannot return to what was
         // playing. Hiding it instead would close the app.
+        // Not while a box is drawn in that window (older TVs): showing it resumes
+        // the app, and stepping back then hid the box (#62).
         public static void StayBehind()
         {
+            if (MainWindowInUse())
+            {
+                return;
+            }
             var window = Window.Instance;
             Try("main", () =>
             {

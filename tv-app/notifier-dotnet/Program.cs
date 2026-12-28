@@ -87,6 +87,7 @@ namespace Notifier
             base.OnCreate();
             _key = LoadKey();
             Files.Wipe();
+            CornerCamera.MainWindowInUse = () => _camera.InMainWindow || _toast.InMainWindow;
             CornerCamera.StayBehind();
 
             _playback.Start();

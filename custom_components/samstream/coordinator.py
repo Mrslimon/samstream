@@ -832,9 +832,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             if not await async_notifier_alive(self.hass, entry.data[CONF_HOST]):
                 started = await async_start_notifier(self.hass, entry)
                 self.note_contact(
-                    "notifier: started over sdb"
-                    if started
-                    else "notifier: start failed"
+                    "notifier: started" if started else "notifier: start failed"
                 )
         finally:
             self._notifier_next_try = (

@@ -15,6 +15,7 @@ from aiosamstream import (
     DeviceInfo,
     InstallResult,
     ListedApp,
+    SamstreamError,
     SdbClient,
     SdbConnectionError,
     SdbError,
@@ -486,9 +487,11 @@ async def _async_install_notifier(
 async def async_start_notifier(
     hass: HomeAssistant, entry: SamstreamConfigEntry
 ) -> bool:
-    """Start the installed notifier over sdb, e.g. after the TV was unplugged.
+    """Start the installed notifier, e.g. after the TV was unplugged.
 
-    Needs Developer Mode, like installing it did; quiet when that is not set up.
+    Over sdb; a TV whose Developer Mode host shuts Home Assistant out is asked
+    over the remote channel instead (#62). Only where HA installed it (signing
+    set up); quiet when that is not so.
     """
     if await async_load_signing(hass) is None:
         return False
@@ -500,6 +503,20 @@ async def async_start_notifier(
             await sdb.shell(f"0 execute {NOTIFIER_APP_ID}")
     except (SdbError, SdbConnectionError, OSError) as err:
         _LOGGER.debug("Could not start the notifier on %s: %s", entry.title, err)
+        return await _async_launch_notifier(entry)
+    return True
+
+
+async def _async_launch_notifier(entry: SamstreamConfigEntry) -> bool:
+    """Ask a TV that refuses sdb to open the notifier; True when it was asked."""
+    coordinator = entry.runtime_data.coordinator
+    data = coordinator.data
+    if data is None or data.info is None or not sdb_shut_out(data.info):
+        return False
+    try:
+        await coordinator.tv.launch_app(NOTIFIER_APP_ID)
+    except SamstreamError as err:
+        _LOGGER.debug("Could not launch the notifier on %s: %s", entry.title, err)
         return False
     return True
 

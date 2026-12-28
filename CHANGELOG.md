@@ -2,6 +2,11 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.6.1b5 (2026-12-28)
+
+- **Fixed:** On older TVs the first corner camera or picture after the helper app started could stay invisible (#62).
+- **Fixed:** A TV whose Developer Mode host shuts Home Assistant out (127.0.0.1) can have the helper app started again over the remote channel (#62).
+
 ## 0.6.1b4 (2026-12-28)
 
 A test for the 2019 TVs that reject local control with `unknown_ca` (#34, #57,

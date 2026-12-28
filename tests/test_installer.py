@@ -464,6 +464,32 @@ async def test_start_notifier(
         shell.assert_not_awaited()
 
 
+async def test_start_notifier_without_sdb(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    """A TV that shuts sdb out is asked over the remote channel (#62)."""
+    await async_save_signing(hass, setup_for(["EXCBZZZZGFIFJSY"]))
+    client = MagicMock()
+    client.return_value.__aenter__.side_effect = SdbConnectionError("closed")
+    coordinator = setup_entry.runtime_data.coordinator
+    with (
+        patch("custom_components.samstream.installer.SdbClient", client),
+        patch.object(coordinator.tv, "launch_app", AsyncMock()) as launch,
+    ):
+        with patch(
+            "custom_components.samstream.installer.sdb_shut_out", return_value=False
+        ):
+            assert not await async_start_notifier(hass, setup_entry)
+        launch.assert_not_awaited()
+        with patch(
+            "custom_components.samstream.installer.sdb_shut_out", return_value=True
+        ):
+            assert await async_start_notifier(hass, setup_entry)
+            launch.assert_awaited_once_with(NOTIFIER_APP_ID)
+            launch.side_effect = SamstreamConnectionError("gone")
+            assert not await async_start_notifier(hass, setup_entry)
+
+
 async def _install_bundled(hass: HomeAssistant) -> Any:
     return await hass.services.async_call(
         DOMAIN, "install_app", {"entity_id": TV}, blocking=True, return_response=True
