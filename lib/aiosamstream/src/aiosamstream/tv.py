@@ -59,6 +59,12 @@ _CONNECTION_ERRORS = (ConnectionFailure, OSError, WebSocketException, TimeoutErr
 _LOGGER = logging.getLogger(__name__)
 
 
+def _popup_unanswered(err: Exception) -> bool:
+    """Whether the TV gave up waiting for someone to press Allow."""
+    answer = err.args[0] if isinstance(err, ConnectionFailure) and err.args else None
+    return isinstance(answer, dict) and answer.get("event") == "ms.channel.timeOut"
+
+
 # A long press of Power: how a Frame's remote turns it fully off. Recent Frame
 # firmware reads one held press as a short one (Art Mode), so the press is
 # repeated the way the remote's auto-repeat does, as Home Assistant's own
@@ -422,6 +428,9 @@ class SamsungTV:
                     raise SamstreamAuthError(msg) from err
                 except _CONNECTION_ERRORS as err:
                     await self._drop_remote()
+                    if _popup_unanswered(err):  # a retry would show it again
+                        msg = "Nobody allowed Home Assistant on the TV"
+                        raise SamstreamTimeoutError(msg) from err
                     if attempt:
                         msg = f"Cannot send commands to {self.host}"
                         raise SamstreamConnectionError(msg) from err

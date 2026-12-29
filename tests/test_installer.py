@@ -13,7 +13,10 @@ from aiosamstream import (
     SAMSTREAM_APP_ID,
     AppStatus,
     InstallResult,
+    SamstreamAuthError,
     SamstreamConnectionError,
+    SamstreamError,
+    SamstreamTimeoutError,
     SdbConnectionError,
     SdbError,
 )
@@ -31,6 +34,7 @@ from custom_components.samstream.const import DOMAIN
 from custom_components.samstream.installer import (
     LRI,
     PDI,
+    _async_launch_notifier,
     async_get_sdb_key,
     async_start_notifier,
     developer_problem,
@@ -488,6 +492,44 @@ async def test_start_notifier_without_sdb(
             launch.assert_awaited_once_with(NOTIFIER_APP_ID)
             launch.side_effect = SamstreamConnectionError("gone")
             assert not await async_start_notifier(hass, setup_entry)
+
+
+@pytest.mark.parametrize(
+    "error", [SamstreamAuthError("denied"), SamstreamTimeoutError("left alone")]
+)
+async def test_a_refused_popup_is_not_shown_again(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    error: SamstreamError,
+) -> None:
+    """Not until the TV was off or paired again; an install may always ask."""
+    await async_save_signing(hass, setup_for(["EXCBZZZZGFIFJSY"]))
+    client = MagicMock()
+    client.return_value.__aenter__.side_effect = SdbConnectionError("closed")
+    coordinator = setup_entry.runtime_data.coordinator
+    launch = mock_tv.launch_app
+    launch.side_effect = error
+    with (
+        patch("custom_components.samstream.installer.SdbClient", client),
+        patch("custom_components.samstream.installer.sdb_shut_out", return_value=True),
+    ):
+        for _ in range(3):
+            assert not await async_start_notifier(hass, setup_entry)
+        assert launch.await_count == 1
+
+        assert not await _async_launch_notifier(setup_entry, ask_again=True)
+        assert launch.await_count == 2
+
+        mock_tv.token = "paired again"
+        assert not await async_start_notifier(hass, setup_entry)
+        assert launch.await_count == 3
+
+        on = coordinator.data
+        coordinator._async_check_notifier(replace(on, is_on=False))  # noqa: SLF001
+        launch.side_effect = None
+        assert await async_start_notifier(hass, setup_entry)
+        assert launch.await_count == 4
 
 
 async def _install_bundled(hass: HomeAssistant) -> Any:

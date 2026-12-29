@@ -16,7 +16,9 @@ from aiosamstream import (
     DeviceInfo,
     InstallResult,
     ListedApp,
+    SamstreamAuthError,
     SamstreamError,
+    SamstreamTimeoutError,
     SdbClient,
     SdbConnectionError,
     SdbError,
@@ -188,7 +190,7 @@ async def _async_open_notifier(
     if await async_notifier_alive(hass, host):
         return True
     for _ in range(_NOTIFIER_OPENS):
-        if not await _async_launch_notifier(entry):
+        if not await _async_launch_notifier(entry, ask_again=True):
             break
         for _ in range(_NOTIFIER_QUIET_CHECKS):
             await asyncio.sleep(_NOTIFIER_CHECK_SECONDS)
@@ -597,14 +599,28 @@ async def async_start_notifier(
     return True
 
 
-async def _async_launch_notifier(entry: SamstreamConfigEntry) -> bool:
-    """Ask a TV that refuses sdb to open the notifier; True when it was asked."""
+async def _async_launch_notifier(
+    entry: SamstreamConfigEntry, *, ask_again: bool = False
+) -> bool:
+    """Ask a TV that refuses sdb to open the notifier; True when it was asked.
+
+    A TV that no longer knows our token shows its Allow popup for this. When that
+    is denied or left alone, it is not shown again until the TV has been off or
+    was paired again, unless the user is installing (`ask_again`).
+    """
     coordinator = entry.runtime_data.coordinator
     data = coordinator.data
     if data is None or data.info is None or not sdb_shut_out(data.info):
         return False
+    token = coordinator.tv.token
+    if token and token == coordinator.refused_token and not ask_again:
+        return False
     try:
         await coordinator.tv.launch_app(NOTIFIER_APP_ID)
+    except (SamstreamAuthError, SamstreamTimeoutError) as err:
+        coordinator.refused_token = token
+        _LOGGER.info("%s did not let the notifier start: %s", entry.title, err)
+        return False
     except SamstreamError as err:
         _LOGGER.debug("Could not launch the notifier on %s: %s", entry.title, err)
         return False

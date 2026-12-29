@@ -233,6 +233,8 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         # The art channel answered on a TV that does not say it is a Frame.
         self.art_found = False
         self._reading_playback = False
+        # The token nobody allowed again on the TV; asked again once it was off.
+        self.refused_token: str | None = None
         # Starting a missing notifier: one try at a time, then a growing wait.
         self._starting_notifier = False
         self._notifier_wait = NOTIFIER_RETRY
@@ -759,6 +761,8 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         Standby and app updates stop it, and nothing on the TV starts it again
         until Samstream opens; playing or paused would stay unknown till then.
         """
+        if not state.is_on:
+            self.refused_token = None
         if self.quiet_notifier:
             self._async_quiet_notifier(state)
             return
