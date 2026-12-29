@@ -2,6 +2,30 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.6.1 (2026-12-30)
+
+Everything since 0.6.0 in one stable release. **To get the helper app fixes, press *Install Samstream app* once on each TV.** Security: if you installed the TV app from the 0.6.1b7 beta and use `127.0.0.1` as the Developer Mode host, do that install with Home Assistant's address as the host.
+
+### 🔌 Local control
+
+- **Fixed:** A 2022 Frame (Tizen 6.5) could drop the connection over the keep-alive answer. A TV from 2023 or later is no longer given that answer by mistake (#37).
+- **Fixed:** Setting up local control on a 2026 TV (seen on an S95H) could fail although the TV had already connected (#67).
+- **Changed:** When a TV pairs but never connects, the log and the setup screen now say more about why and what to do (#67). Diagnostics show the keep-alive messages.
+- **Changed:** Local certificates now start in 1970, so a TV whose clock is behind does not see them as not yet valid. Whether this helps the 2019 TVs that report `unknown_ca` is not confirmed (#34, #57, #64).
+
+### 📺 Cameras and back to your app
+
+- **Fixed:** A camera opened right after Back now shows on TVs that ignored that first launch (#63, thanks @liltof).
+- **Fixed:** Closing a camera returns to the app you were watching on TVs that report the last HDMI input or land on Samsung TV Plus (#60, thanks @liltof).
+- **Fixed:** Prime Video on older TVs could show as "Other app" (#64).
+
+### 🧩 Helper app and installing
+
+- **New:** The TV app can be installed and updated while the Developer Mode host stays `127.0.0.1`, through the helper app already on the TV (#61, #66, thanks @PeterLinuxOSS). The first install still needs Home Assistant's address as the host.
+- **Fixed:** The corner camera and notifications no longer stop after standby on TVs where Home Assistant cannot start the helper app over sdb (#61, #62, thanks @PeterLinuxOSS).
+- **Fixed:** On older TVs the first corner camera or picture after the helper app started could stay invisible (#62).
+- **Fixed:** An unanswered "Allow" popup on the TV is no longer shown again and again (#68, thanks @PeterLinuxOSS).
+
 ## 0.6.1b9 (2026-12-29)
 
 - **Fixed:** When nobody answers the TV's "Allow" popup, it is no longer shown
