@@ -12,6 +12,7 @@ from aiosamstream import (
     SamstreamAuthError,
     SamstreamConnectionError,
     SamstreamError,
+    SamstreamTimeoutError,
     SamsungTV,
 )
 from samsungtvws.command import SamsungTVSleepCommand
@@ -129,6 +130,21 @@ async def test_revoked_token(remote: type[FakeRemote]) -> None:
     remote.script = [UnauthorizedError("revoked")]
     with pytest.raises(SamstreamAuthError):
         await tv().send_keys(["KEY_HOME"])
+
+
+async def test_an_unanswered_popup_is_not_shown_twice(
+    remote: type[FakeRemote],
+) -> None:
+    unanswered = AsyncMock(
+        side_effect=ConnectionFailure({"event": "ms.channel.timeOut"})
+    )
+    with (
+        patch.object(remote, "open", unanswered),
+        pytest.raises(SamstreamTimeoutError),
+    ):
+        await tv().send_keys(["KEY_HOME"])
+
+    unanswered.assert_awaited_once()
 
 
 async def test_close_drops_connection(remote: type[FakeRemote]) -> None:

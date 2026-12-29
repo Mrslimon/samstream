@@ -2,6 +2,12 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## Unreleased
+
+- **Fixed:** When nobody answers the TV's "Allow" popup, it is no longer shown
+  a second time right away, and starting the helper app no longer brings it back
+  every few minutes. It can come back after the TV has been off.
+
 ## 0.6.1b8 (2026-12-28)
 
 - **Security fix for 0.6.1b7:** the TV now holds no key that can open developer
