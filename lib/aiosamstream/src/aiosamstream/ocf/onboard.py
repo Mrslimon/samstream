@@ -663,7 +663,9 @@ def _add_cloud_ace(coap: _SecureCoap, obt_uuid: str, cloud_uuid: str) -> None:
 
 
 # EasySetup `ps` values seen once the TV is dialing the cloud (docs 14.7, section 6).
-_PS_DIALING = frozenset({4, 8})
+# 12 is a 2026 OLED (#67) that had already signed in: writing `cis` again dropped
+# the connection and left it at 2.
+_PS_DIALING = frozenset({4, 8, 12})
 _KICKS = 3  # cis writes to try (docs 14.7)
 # `ps` before the TV's network setup step (docs 14.4): it does not dial from these.
 _PS_NOT_SET_UP = frozenset({0, 1})

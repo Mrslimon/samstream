@@ -476,3 +476,13 @@ def test_point_cloud_warns_about_a_tv_without_network_setup(
     monkeypatch.setattr(onboard.time, "sleep", lambda _: None)
     onboard._point_cloud(_SetupCoap(*states), "coaps+tcp://x:5684", "token")  # noqa: SLF001
     assert ("will probably not connect" in caplog.text) is warned
+
+
+def test_point_cloud_writes_once_to_a_tv_that_is_already_dialing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second write drops a connected 2026 TV and it does not come back (#67)."""
+    monkeypatch.setattr(onboard.time, "sleep", lambda _: None)
+    coap = _SetupCoap(2, 12, 2)
+    onboard._point_cloud(coap, "coaps+tcp://x:5684", "token")  # noqa: SLF001
+    assert coap.states == [2]  # read before the write and once after it

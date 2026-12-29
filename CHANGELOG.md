@@ -2,11 +2,14 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
-## Unreleased
+## 0.6.1b9 (2026-12-29)
 
 - **Fixed:** When nobody answers the TV's "Allow" popup, it is no longer shown
   a second time right away, and starting the helper app no longer brings it back
   every few minutes. It can come back after the TV has been off.
+- **Fixed:** Setting up local control on a 2026 TV (seen on an S95H) could fail
+  although the TV had already connected: Samstream sent the address again and
+  the TV dropped the connection.
 
 ## 0.6.1b8 (2026-12-28)
 
