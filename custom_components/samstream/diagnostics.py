@@ -74,6 +74,22 @@ TO_REDACT = {
     "x.com.samsung.ssolist",
     "x.com.samsung.plainserial",
     "x.com.samsung.rmd",
+    # What identifies this one TV (#48): serial number, device IDs and the
+    # Bluetooth address, from the entry, the TV's info and its resources.
+    "duid",
+    "uuid",
+    "di",
+    "pi",
+    "ds",
+    "deviceID",
+    "deviceId",
+    "partialSerial",
+    "x.com.samsung.tv.sn",
+    "x.com.samsung.tv.duid",
+    "x.com.samsung.tv.encryptedduid",
+    "x.com.samsung.tv.ds",
+    "x.com.samsung.provisioning.bleaddr",
+    "x.com.samsung.provisioning.nonce",
 }
 _READ_ALL_TIMEOUT = 240
 PROVISIONING = "/sec/provisioninginfo"

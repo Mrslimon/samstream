@@ -2,6 +2,14 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.6.2b1 (2026-12-30)
+
+- **Fixed:** The diagnostics download no longer includes the TV's serial number,
+  device IDs or Bluetooth address (#48).
+- **New:** Diagnostics list the rate of every video decoder counter, to find the
+  right one for TVs that always read `playing` (#70). This needs the new helper
+  app: press **Install Samstream app** once. It does not fix the state yet.
+
 ## 0.6.1 (2026-12-30)
 
 Everything since 0.6.0 in one stable release. **To get the helper app fixes, press *Install Samstream app* once on each TV.** Security: if you installed the TV app from the 0.6.1b7 beta and use `127.0.0.1` as the Developer Mode host, do that install with Home Assistant's address as the host.

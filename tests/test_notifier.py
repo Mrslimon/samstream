@@ -321,7 +321,7 @@ def test_notifier_accepts_what_home_assistant_sends() -> None:
     playback = (folder / "Playback.cs").read_text(encoding="utf-8")
     assert 'path == "/playback"' in program
     assert 'q["sig"], "playback")' in program
-    for key in ("line", "state", "rate"):
+    for key in ("line", "state", "rate", "lines"):
         assert f'\\"{key}\\":' in playback
     for state in PLAYBACK_STATES:
         assert f'"{state}"' in playback
@@ -348,6 +348,19 @@ def test_notifier_accepts_what_home_assistant_sends() -> None:
             {"json": {"line": "sdp_ovde", "state": "", "rate": 0}},
             Playback("sdp_ovde", None, 0),
         ),
+        # Every candidate line's rate, for diagnostics (#70).
+        (
+            {
+                "json": {
+                    "line": "sdp_dv",
+                    "state": "playing",
+                    "rate": 62,
+                    "lines": {"sdp_dv": 62, "sdp_mfc": 0},
+                }
+            },
+            Playback("sdp_dv", "playing", 62, {"sdp_dv": 62, "sdp_mfc": 0}),
+        ),
+        ({"json": {"line": "sdp_dv", "state": "", "rate": 0, "lines": 5}}, None),
         # No known decoder line on this TV.
         ({"json": {"line": "", "state": "", "rate": 0}}, None),
         # A notifier from before this treats the request as a bad notification.

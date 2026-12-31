@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -46,10 +47,16 @@ namespace Notifier
         private const string Display = "sdp_dp_sysi";
         private const string SecondDecoder = "sdp_mfc";
 
+        private const long CandidatesMs = 2000;
+        private const int MaxCandidates = 40;
+        private static readonly Regex Candidate = new Regex(
+            @"(?<![\w-])(?:sdp[_-][\w-]+|[\w-]*(?:vdec|mfc)[\w-]*)");
+
         private readonly object _lock = new object();
         private string _line = string.Empty;
         private string _state = string.Empty;
         private long _rate;
+        private string _lines = string.Empty;
 
         public void Start()
         {
@@ -57,14 +64,15 @@ namespace Notifier
             thread.Start();
         }
 
-        // {"line":"sdp_dv","state":"playing","rate":50}; empty strings until
-        // known. Every value is one of this file's own constants or a number.
+        // {"line":"sdp_dv","state":"playing","rate":50,"lines":{"sdp_dv":50}};
+        // empty until known. Every text is one of this file's own constants or a
+        // name matched by Candidate, so nothing needs escaping.
         public string Json()
         {
             lock (_lock)
             {
                 return "{\"line\":\"" + _line + "\",\"state\":\"" + _state +
-                    "\",\"rate\":" + _rate + "}";
+                    "\",\"rate\":" + _rate + ",\"lines\":{" + _lines + "}}";
             }
         }
 
@@ -90,10 +98,24 @@ namespace Notifier
                 var before = Sample(File.ReadAllLines(Source), line, 0);
                 var last = before;
                 string seen = string.Empty;
+                var counted = Candidates(text);
+                long countedAt = clock.ElapsedMilliseconds;
                 while (true)
                 {
                     Thread.Sleep(PeriodMs);
-                    var now = Sample(File.ReadAllLines(Source), line, clock.ElapsedMilliseconds);
+                    text = File.ReadAllLines(Source);
+                    var now = Sample(text, line, clock.ElapsedMilliseconds);
+                    if (now.at - countedAt >= CandidatesMs)
+                    {
+                        var counts = Candidates(text);
+                        string rates = Rates(counted, counts, now.at - countedAt);
+                        lock (_lock)
+                        {
+                            _lines = rates;
+                        }
+                        counted = counts;
+                        countedAt = now.at;
+                    }
                     long span = now.at - before.at;
                     if (span > 0 && last.at > before.at)
                     {
@@ -125,6 +147,30 @@ namespace Notifier
                 }
             }
         }
+
+        // Every line that could tell playing from paused, by name, with what it
+        // has counted. Only reported (in diagnostics), for a TV whose line above
+        // counts the same whatever it shows (#70).
+        private static Dictionary<string, long> Candidates(string[] text)
+        {
+            var counts = new Dictionary<string, long>();
+            foreach (string row in text.Skip(1))
+            {
+                foreach (Match match in Candidate.Matches(row))
+                {
+                    if (counts.Count < MaxCandidates && !counts.ContainsKey(match.Value))
+                    {
+                        counts[match.Value] = Count(text, match.Value);
+                    }
+                }
+            }
+            return counts;
+        }
+
+        private static string Rates(
+            Dictionary<string, long> before, Dictionary<string, long> now, long span) =>
+            string.Join(",", now.Where(pair => before.ContainsKey(pair.Key)).Select(
+                pair => "\"" + pair.Key + "\":" + (pair.Value - before[pair.Key]) * 1000 / span));
 
         private static (long decoder, long display, long at) Sample(
             string[] text, string line, long at)

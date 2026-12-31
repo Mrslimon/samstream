@@ -11,6 +11,7 @@ from pytest_homeassistant_custom_component.components.diagnostics import (
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.samstream.const import CONF_TV_SECRET, CONF_VOICE_WEBHOOK, DOMAIN
+from custom_components.samstream.diagnostics import TO_REDACT
 from custom_components.samstream.tv_session import set_command
 
 
@@ -44,6 +45,25 @@ async def test_diagnostics_redact_secrets(
     assert diagnostics["samstream_app"]["last_command"]["stream"]["label"] == "Gate"
     assert diagnostics["signing"] is None
     assert DOMAIN == "samstream"
+
+
+async def test_diagnostics_redact_device_identifiers(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    setup_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+) -> None:
+    """Serial number, device IDs and Bluetooth address stay out (#48)."""
+    hass.config_entries.async_update_entry(
+        setup_entry, data={**setup_entry.data, "duid": "DUID-VALUE"}
+    )
+    await hass.async_block_till_done()
+    diagnostics = await get_diagnostics_for_config_entry(hass, hass_client, setup_entry)
+
+    assert "DUID-VALUE" not in json.dumps(diagnostics)
+    assert diagnostics["entry"]["data"]["duid"] == "**REDACTED**"
+    keys = {"x.com.samsung.tv.sn", "x.com.samsung.provisioning.bleaddr", "di", "ds"}
+    assert keys <= TO_REDACT
 
 
 async def test_diagnostics_redact_stream_url_and_voice_webhook(

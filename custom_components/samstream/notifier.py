@@ -364,6 +364,9 @@ class Playback:
     state: str | None
     # Interrupts per second, for calibrating another model.
     rate: int
+    # The same for every line that could be the decoder's, by name: only shown
+    # in diagnostics, for a TV whose `line` does not change with playback (#70).
+    lines: dict[str, int] | None = None
 
 
 async def async_playback(
@@ -382,12 +385,22 @@ async def async_playback(
                 return None
             answer = await resp.json(content_type=None)
         line, state, rate = answer["line"], answer["state"], int(answer["rate"])
-    except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError) as err:
+        lines = answer.get("lines")
+        if lines is not None:
+            lines = {str(name): int(count) for name, count in lines.items()}
+    except (
+        aiohttp.ClientError,
+        TimeoutError,
+        AttributeError,
+        ValueError,
+        KeyError,
+        TypeError,
+    ) as err:
         _LOGGER.debug("No playback state from %s: %s", host, err)
         return None
     if not isinstance(line, str) or not line:
         return None
-    return Playback(line, state if state in PLAYBACK_STATES else None, rate)
+    return Playback(line, state if state in PLAYBACK_STATES else None, rate, lines)
 
 
 async def async_post_native(  # noqa: PLR0913 - one argument per notification field
