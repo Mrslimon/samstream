@@ -2,6 +2,17 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.6.2b2 (2026-12-31)
+
+- **New (experimental, not yet tried on a real TV):** `button_in_corner: true`
+  unlocks from the corner box with two presses of **OK**, then closes it (#72).
+  Off by default and not available with a PIN. Press **Install Samstream app**
+  again to get it.
+- **Fixed:** **Camera sound** could not be turned off: the setting was never saved (#71).
+- **Fixed:** A camera removed under **Configure → Cameras** came back after saving (#71).
+- **Fixed:** A camera that was not ready when Samstream started (Frigate loading
+  later) was missing from the TV app until a reload (#71).
+
 ## 0.6.2b1 (2026-12-30)
 
 - **Fixed:** The diagnostics download no longer includes the TV's serial number,

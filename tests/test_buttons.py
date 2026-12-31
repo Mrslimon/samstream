@@ -298,6 +298,53 @@ async def test_a_tv_that_cannot_take_the_button_gets_the_full_screen(
     assert current_command(hass, setup_entry)["button"]["label"] == "Unlock"
 
 
+async def test_button_in_corner_fires_from_the_box_once(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    hass_client_no_auth: ClientSessionGenerator,
+    corner_box: None,
+) -> None:
+    await hass.config.async_update(internal_url="http://192.168.1.2:8123")
+    events = async_capture_events(hass, EVENT_ACTION)
+    with patch(OFFER, AsyncMock(return_value=True)) as offered:
+        await play(
+            hass,
+            **BUTTON,
+            corner=True,
+            button_in_corner=True,
+            button_confirm="Open the door?",
+        )
+    assert offered.call_args.kwargs == {"again": "Open the door?"}
+    client_is_the_tv(hass, setup_entry)
+    client = await hass_client_no_auth()
+    path = offered.call_args.args[4].removeprefix("http://192.168.1.2:8123")
+    assert (await client.post(path)).status == 200
+    assert (await client.post(path)).status == 404
+    await hass.async_block_till_done()
+    assert [event.data["action"] for event in events] == ["unlock_front"]
+    # Nothing went full screen.
+    assert "button" not in (current_command(hass, setup_entry) or {})
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"corner": True, "button_in_corner": True, "button_pin": "4321", **BUTTON},
+        {"button_in_corner": True, **BUTTON},
+        {"corner": True, "button_in_corner": True},
+    ],
+)
+async def test_button_in_corner_is_refused_without_its_parts(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    data: dict[str, Any],
+) -> None:
+    with pytest.raises(ServiceValidationError):
+        await play(hass, **data)
+
+
 @pytest.mark.parametrize("newer", [False, True])
 async def test_button_close_leaves_that_camera_only(
     hass: HomeAssistant,

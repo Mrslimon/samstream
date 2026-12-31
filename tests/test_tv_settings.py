@@ -212,10 +212,22 @@ async def test_cameras_option_step_defaults_show_the_saved_order(
     # test ends, or it can fail the next test's hass fixture teardown instead.
     await hass.async_block_till_done()
     result = await _async_options_cameras(hass, setup_entry)
-    defaults = result["data_schema"]({})
-    assert defaults["camera_1"] == "camera.b"
-    assert defaults["camera_2"] == "camera.a"
-    assert "camera_3" not in defaults
+    shown = {
+        str(key): (key.description or {}).get("suggested_value")
+        for key in result["data_schema"].schema
+    }
+    assert shown["camera_1"] == "camera.b"
+    assert shown["camera_2"] == "camera.a"
+    assert shown["camera_3"] is None
+    # A cleared field stays cleared: the form fills nothing back in (#71).
+    assert "camera_1" not in result["data_schema"]({})
+
+    await hass.config_entries.options.async_configure(
+        result["flow_id"], {"camera_2": "camera.a", "camera_sound": False}
+    )
+    await hass.async_block_till_done()
+    assert setup_entry.options[CONF_CAMERAS] == ["camera.a"]
+    assert setup_entry.options["camera_sound"] is False
 
 
 async def test_async_resolve_cameras_registers_and_builds_the_list(
@@ -265,6 +277,30 @@ async def test_async_resolve_cameras_skips_a_camera_that_errors(
     ):
         streams = await async_resolve_cameras(hass, mock_entry)
     assert streams == []
+
+
+async def test_camera_that_loads_late_reaches_the_tv(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    """Frigate can load after Samstream; its camera is added when it shows up."""
+    await async_process_ha_core_config(
+        hass, {"internal_url": "http://192.168.1.5:8123"}
+    )
+    source = AsyncMock(side_effect=HomeAssistantError("not found"))
+    with patch(
+        "custom_components.samstream.tv_settings.async_get_stream_source", source
+    ):
+        hass.config_entries.async_update_entry(
+            setup_entry, options={CONF_CAMERAS: [CAMERA]}
+        )
+        await hass.async_block_till_done()
+        assert setup_entry.runtime_data.cameras == []
+
+        source.side_effect = None
+        source.return_value = RTSP
+        hass.states.async_set(CAMERA, "idle")
+        await hass.async_block_till_done()
+        assert len(setup_entry.runtime_data.cameras) == 1
 
 
 @pytest.fixture

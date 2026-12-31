@@ -292,20 +292,29 @@ async def async_show_camera(
     return await _async_camera_post(hass, host, signed_camera_url(host, secret, view))
 
 
-async def async_offer_corner_button(
-    hass: HomeAssistant, host: str, secret: str, label: str, url: str
+async def async_offer_corner_button(  # noqa: PLR0913 - the button's parts
+    hass: HomeAssistant,
+    host: str,
+    secret: str,
+    label: str,
+    url: str,
+    *,
+    again: str | None = None,
 ) -> bool:
     """Put a button on the corner camera; False when the notifier cannot.
 
-    `url` is what the TV posts to when OK is pressed (tv_buttons.py).
+    `url` is what the TV posts to when OK is pressed (tv_buttons.py). With
+    `again`, the TV asks for a second OK with that text before it posts. It is
+    signed too, so a notifier too old to ask twice refuses the whole button.
     """
     label = label[:_MAX_TEXT]
+    extra = {"again": again[:_MAX_TEXT]} if again else {}
     request = _signed_url(
         host,
         secret,
         "/camera/button",
-        ["camera/button", label, url],
-        {"label": label, "url": url},
+        ["camera/button", label, url, *extra.values()],
+        {"label": label, "url": url, **extra},
     )
     return await _async_camera_post(hass, host, request)
 

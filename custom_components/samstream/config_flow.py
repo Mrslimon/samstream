@@ -1140,30 +1140,21 @@ class SamstreamOptionsFlow(_LocalControlSteps, _IpControlSteps, OptionsFlow):
         options form capture an order at all.
         """
         options = self.config_entry.options
+        fields = [f"camera_{i}" for i in range(1, MAX_CONFIGURED_CAMERAS + 1)]
         if user_input is not None:
-            cameras = [
-                user_input[key]
-                for i in range(1, MAX_CONFIGURED_CAMERAS + 1)
-                if (key := f"camera_{i}") in user_input
-            ]
-            view = {
-                key: value
-                for key, value in user_input.items()
-                if not key.startswith("camera_")
-            }
+            cameras = [user_input[key] for key in fields if key in user_input]
+            # Not by prefix: `camera_sound` is a setting, not a slot (#71).
+            view = {k: v for k, v in user_input.items() if k not in fields}
             view[CONF_CORNER_SECONDS] = int(view[CONF_CORNER_SECONDS])
             return self.async_create_entry(
                 data={**options, **view, CONF_CAMERAS: cameras}
             )
         current = options.get(CONF_CAMERAS, [])
         schema: dict[Any, Any] = {}
-        for i in range(1, MAX_CONFIGURED_CAMERAS + 1):
-            default = current[i - 1] if i <= len(current) else None
-            field = (
-                vol.Optional(f"camera_{i}", default=default)
-                if default
-                else vol.Optional(f"camera_{i}")
-            )
+        for i, key in enumerate(fields):
+            # Suggested, not default: a default would put a cleared camera back.
+            suggested = current[i] if i < len(current) else None
+            field = vol.Optional(key, description={"suggested_value": suggested})
             schema[field] = EntitySelector(EntitySelectorConfig(domain="camera"))
         sound = options.get(CONF_CAMERA_SOUND, True)
         schema[vol.Required(CONF_CAMERA_SOUND, default=sound)] = bool

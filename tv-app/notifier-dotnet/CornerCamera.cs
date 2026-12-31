@@ -78,6 +78,7 @@ namespace Notifier
         private int _run;
         // The button on the box, while the box holds the remote for it.
         private TextLabel _button;
+        private string _again = string.Empty;
         private string _buttonUrl;
         private Action<Action> _post;
         private DateTime _buttonArmed;
@@ -245,9 +246,10 @@ namespace Notifier
 
         // Experimental. While the button shows, the box holds the remote: OK
         // tells Home Assistant (which opens the camera full screen), Back closes
-        // the box. Nothing is confirmed or unlocked from here. `post` runs work
-        // on the main loop.
-        public void OfferButton(string label, string url, Action<Action> post)
+        // the box. With `again` (button_in_corner) the first OK only shows that
+        // text, and the second tells Home Assistant to act. `post` runs work on
+        // the main loop.
+        public void OfferButton(string label, string again, string url, Action<Action> post)
         {
             var window = _window;
             if (window == null || window == Window.Instance || _box == null || _button != null)
@@ -255,6 +257,7 @@ namespace Notifier
                 return;
             }
             _buttonUrl = url;
+            _again = again;
             _post = post;
             // A key pressed while the box was appearing is not an answer to it.
             _buttonArmed = DateTime.UtcNow.AddSeconds(1);
@@ -282,7 +285,14 @@ namespace Notifier
                 return;
             }
             string key = e.Key.KeyPressedName;
-            if (key == "Return")
+            if (key == "Return" && _again.Length > 0)
+            {
+                // Ask once more; a held or bounced key is not the second answer.
+                _button.Text = "OK again: " + _again;
+                _again = string.Empty;
+                _buttonArmed = DateTime.UtcNow.AddSeconds(1);
+            }
+            else if (key == "Return")
             {
                 // The window stays until Home Assistant takes the press: closing
                 // it here, with no answer to follow, left the Samstream welcome

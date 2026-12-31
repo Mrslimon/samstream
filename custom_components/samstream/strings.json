@@ -719,6 +719,9 @@
     "button_incomplete": {
       "message": "Give a button both its text and its action; the confirm message and PIN need a button."
     },
+    "button_in_corner_needs": {
+      "message": "Unlocking from the corner needs a button, corner turned on and no PIN."
+    },
     "button_needs_https": {
       "message": "This button asks for HTTPS only, but Home Assistant's internal URL is not https. Set an https internal URL and press Install Samstream app again."
     }
@@ -851,6 +854,10 @@
         "button_close": {
           "name": "Close camera after the button",
           "description": "Leave the camera a moment after the button is confirmed."
+        },
+        "button_in_corner": {
+          "name": "Unlock from the corner",
+          "description": "Experimental. Press OK twice on the corner box to confirm the button there, without opening full screen. Not with a PIN."
         }
       }
     },

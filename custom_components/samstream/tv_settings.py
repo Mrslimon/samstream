@@ -17,9 +17,18 @@ from typing import TYPE_CHECKING, Any
 
 from aiohttp import web
 from homeassistant.components.camera import async_get_stream_source
-from homeassistant.core import HomeAssistant
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    callback,
+)
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 from homeassistant.helpers.network import NoURLAvailableError
+from homeassistant.helpers.start import async_at_started
 
 from .const import (
     CONF_CAMERAS,
@@ -96,6 +105,49 @@ async def async_resolve_cameras(
             }
         )
     return streams
+
+
+@callback
+def async_watch_cameras(
+    hass: HomeAssistant, entry: SamstreamConfigEntry
+) -> CALLBACK_TYPE:
+    """Resolve the list again when a camera was not ready at setup (#71).
+
+    Another integration (Frigate) can load after this one, which left the TV with
+    no cameras until a reload. Tried again once Home Assistant has started, and
+    whenever a configured camera comes back.
+    """
+    configured = entry.options.get(CONF_CAMERAS, [])
+
+    async def _refresh(_: object = None) -> None:
+        if len(entry.runtime_data.cameras) >= len(configured):
+            return
+        streams = await async_resolve_cameras(hass, entry)
+        # Two cameras can come back at once; never swap in the shorter answer.
+        if len(streams) > len(entry.runtime_data.cameras):
+            entry.runtime_data.cameras = streams
+
+    @callback
+    def _camera_changed(event: Event[EventStateChangedData]) -> None:
+        old, new = event.data["old_state"], event.data["new_state"]
+        gone = (STATE_UNAVAILABLE, STATE_UNKNOWN)
+        if new is None or new.state in gone:
+            return
+        if old is None or old.state in gone:
+            entry.async_create_task(hass, _refresh())
+
+    cancels = [async_at_started(hass, _refresh)]
+    if configured:
+        cancels.append(
+            async_track_state_change_event(hass, configured, _camera_changed)
+        )
+
+    @callback
+    def _cancel() -> None:
+        for cancel in cancels:
+            cancel()
+
+    return _cancel
 
 
 def tv_settings(entry: SamstreamConfigEntry) -> dict[str, Any]:

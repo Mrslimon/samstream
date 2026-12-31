@@ -74,7 +74,11 @@ from .signin import SamstreamSignInView
 from .stream_relay import SamstreamMjpegView, SamstreamStreamView
 from .tv_buttons import SamstreamCornerButtonView, SamstreamTvPressView
 from .tv_session import SamstreamTvSessionView
-from .tv_settings import SamstreamTvSettingsView, async_resolve_cameras
+from .tv_settings import (
+    SamstreamTvSettingsView,
+    async_resolve_cameras,
+    async_watch_cameras,
+)
 from .validation import vol
 from .voice import async_setup_voice
 from .welcome import async_setup_welcome
@@ -205,6 +209,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             vol.Optional("button_pin"): vol.All(cv.string, vol.Match(r"^[0-9]{4,8}\Z")),
             vol.Optional("button_https_only"): cv.boolean,
             vol.Optional("button_close"): cv.boolean,
+            vol.Optional("button_in_corner"): cv.boolean,
             # The former field: "off" means corner false, a corner its position.
             vol.Optional("tv_corner"): vol.In(TV_CORNERS),
         },
@@ -517,6 +522,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SamstreamConfigEntry) ->
     async_setup_conflicts(hass)  # #12: repairs about another app on the same TV
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(coordinator.async_watch_playback())
+    entry.async_on_unload(async_watch_cameras(hass, entry))
     async_setup_voice(hass, entry)
     async_setup_welcome(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))

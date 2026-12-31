@@ -115,6 +115,7 @@ from .stream_relay import (
 )
 from .tv_buttons import (
     BUTTON_MAX_SECONDS,
+    EVENT_ACTION,
     ButtonSpec,
     button_spec,
     offer_button,
@@ -942,15 +943,19 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         seconds = BUTTON_MAX_SECONDS
         if duration:
             seconds = min(seconds, round(duration + FIRST_FRAME_WAIT_SECONDS))
-        event = {
+        event = self._button_event(spec, camera)
+        confirmed = self._close_after_press if spec.close else None
+        return {
+            "button": offer_button(self.hass, entry, spec, seconds, event, confirmed)
+        }
+
+    def _button_event(self, spec: ButtonSpec, camera: str) -> dict[str, Any]:
+        """Return what `samstream_action` carries for a confirmed button."""
+        return {
             "action": spec.action,
             "entity_id": self.entity_id,
             "device_id": self.registry_entry.device_id if self.registry_entry else None,
             "camera": camera,
-        }
-        confirmed = self._close_after_press if spec.close else None
-        return {
-            "button": offer_button(self.hass, entry, spec, seconds, event, confirmed)
         }
 
     @callback
@@ -977,19 +982,37 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         full_screen: dict[str, Any],
         under: str | None = None,
     ) -> bool:
-        """Put the button on the corner box; OK there opens the full screen."""
+        """Put the button on the corner box.
+
+        OK there opens the full screen; with `button_in_corner`, a second OK
+        fires the button from the box, which then closes.
+        """
         entry = self.coordinator.config_entry
 
-        def open_full_screen() -> bool:
+        def on_ok() -> bool:
             # Only while that very box is still the one on the TV.
             if self._corner_token != box or not self._corner_showing():
                 return False
+            if spec.in_corner:
+                self.hass.bus.async_fire(
+                    EVENT_ACTION, self._button_event(spec, full_screen["camera"])
+                )
+                self.hass.async_create_task(self._async_close_corner())
+                return True
             # The box holds the screen now: remember what was under it instead.
             self._corner_front = under
             self.hass.async_create_task(self.async_play_stream(**full_screen))
             return True
 
-        token = offer_corner(self.hass, entry, seconds, open_full_screen)
+        if spec.in_corner:
+            seconds = min(seconds, BUTTON_MAX_SECONDS)
+        token = offer_corner(
+            self.hass,
+            entry,
+            seconds,
+            on_ok,
+            https_only=spec.in_corner and spec.https_only,
+        )
         base = get_url(self.hass, allow_external=False, allow_cloud=False)
         return await async_offer_corner_button(
             self.hass,
@@ -997,6 +1020,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             ensure_tv_secret(self.hass, entry),
             spec.label,
             f"{base.rstrip('/')}/api/samstream/select/{token}",
+            **({"again": spec.confirm or spec.label} if spec.in_corner else {}),
         )
 
     async def async_play_stream(  # noqa: C901, PLR0913, PLR0915 - one argument per action field
@@ -1023,6 +1047,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         button_pin: str | None = None,
         button_https_only: bool = False,
         button_close: bool = False,
+        button_in_corner: bool = False,
     ) -> None:
         """Show a camera on the TV (the `play_stream` action).
 
@@ -1057,6 +1082,8 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             "button_pin": button_pin,
             "button_https_only": button_https_only,
             "button_close": button_close,
+            # Kept when a TV cannot take the button in the corner.
+            "button_in_corner": False,
         }
         spec = button_spec(
             button,
@@ -1065,7 +1092,12 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             button_pin,
             https_only=button_https_only,
             close=button_close,
+            in_corner=button_in_corner,
         )
+        if button_in_corner and (spec is None or corner is not True or spec.pin):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="button_in_corner_needs"
+            )
         if (
             spec
             and spec.https_only

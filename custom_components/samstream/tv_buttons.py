@@ -5,7 +5,9 @@ fires the `samstream_action` event; the user's own automation does the rest.
 
 With `corner: true` the button starts on the corner box (experimental). OK there
 only asks Home Assistant to open the camera full screen, with the same button:
-nothing is fired from the corner box.
+nothing is fired from the corner box. With `button_in_corner: true` (opt-in)
+it is instead: OK, then OK again, fires the event from the box itself, which
+then closes. A PIN cannot be typed there, so the two are refused together.
 
 The TV never names what happens. It only sends back the one-time key of the
 button Home Assistant put on screen (and the PIN, when one is set). The key:
@@ -64,6 +66,7 @@ class ButtonSpec:
     pin: str | None
     https_only: bool = False
     close: bool = False
+    in_corner: bool = False
 
 
 def button_spec(  # noqa: PLR0913 - one argument per action field
@@ -74,11 +77,12 @@ def button_spec(  # noqa: PLR0913 - one argument per action field
     *,
     https_only: bool = False,
     close: bool = False,
+    in_corner: bool = False,
 ) -> ButtonSpec | None:
     """Return the asked-for button, or None; refuse half of one."""
     if label is not None and action is not None:
-        return ButtonSpec(label, action, confirm, pin, https_only, close)
-    if label or action or confirm or pin or https_only or close:
+        return ButtonSpec(label, action, confirm, pin, https_only, close, in_corner)
+    if label or action or confirm or pin or https_only or close or in_corner:
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="button_incomplete"
         )
@@ -105,13 +109,16 @@ class CornerOffer:
     entry_id: str
     expires: float
     open: Callable[[], bool]
+    https_only: bool = False
 
 
 def offer_corner(
     hass: HomeAssistant,
     entry: SamstreamConfigEntry,
     seconds: int,
-    open_full_screen: Callable[[], bool],
+    on_ok: Callable[[], bool],
+    *,
+    https_only: bool = False,
 ) -> str:
     """Return the one-off key of a corner box's button."""
     offers: dict[str, CornerOffer] = hass.data.setdefault(CORNER_OFFERS, {})
@@ -120,7 +127,7 @@ def offer_corner(
         if old.entry_id == entry.entry_id or now > old.expires:
             del offers[token]
     token = secrets.token_urlsafe(24)
-    offers[token] = CornerOffer(entry.entry_id, now + seconds, open_full_screen)
+    offers[token] = CornerOffer(entry.entry_id, now + seconds, on_ok, https_only)
     return token
 
 
@@ -239,7 +246,11 @@ class SamstreamTvPressView(HomeAssistantView):
 
 
 class SamstreamCornerButtonView(HomeAssistantView):
-    """POST /api/samstream/select/{token}: OK was pressed on a corner box."""
+    """POST /api/samstream/select/{token}: OK was pressed on a corner box.
+
+    Opens the camera full screen, or with `button_in_corner` fires the event
+    (the notifier only posts after the second OK).
+    """
 
     url = "/api/samstream/select/{token}"
     name = "api:samstream:corner_button"
@@ -247,7 +258,7 @@ class SamstreamCornerButtonView(HomeAssistantView):
     requires_auth = False
 
     async def post(self, request: web.Request, token: str) -> web.Response:
-        """Open the box's camera full screen, once."""
+        """Do what the box's button is for, once."""
         hass = request.app[KEY_HASS]
         offers: dict[str, CornerOffer] = hass.data.get(CORNER_OFFERS, {})
         offer = offers.get(token)
@@ -256,6 +267,7 @@ class SamstreamCornerButtonView(HomeAssistantView):
             offer is None
             or entry is None
             or not await async_from_tv(hass, request, entry)
+            or (offer.https_only and not request.secure)
             # Taken only now: nothing can run between this and the call below.
             or offers.pop(token, None) is None
             or time.monotonic() > offer.expires

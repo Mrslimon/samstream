@@ -189,6 +189,11 @@ Add `corner: true` to the action above. When something else is playing, the came
 corner with **OK: Unlock door** on it. **OK** opens the camera full screen, where the confirm
 message and PIN work as usual. **Back** closes the box.
 
+**Unlock without leaving the corner (opt-in):** add `button_in_corner: true` too. **OK** asks once
+more (with your confirm message), a second **OK** runs the action and the box closes. There is no
+PIN here, so anyone holding the TV remote can do it while the box is up. Press **Install Samstream
+app** again after updating.
+
 While that box is on screen it holds the remote: the other keys do not reach the app underneath,
 and that app may pause. TVs that cannot give the box its own window show the full screen instead.
 

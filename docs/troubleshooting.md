@@ -68,6 +68,9 @@ Samsung's TVs set some hard limits. Samstream works around what it can; these re
 
 **On the TV**
 
+- **A 2020 Frame may not wake with local control on.** One QE50LS03T stopped answering after a
+  night or two with it on, and woke normally with it off (#12). If yours does this, use
+  **Configure → Local control → Turn off and hand the TV back to SmartThings**.
 - **Native notifications need a running notifier.** It starts with the Samstream app, so open
   the app once after the TV restarts. A corner camera also starts it when needed (Developer Mode
   and app signing set up in Home Assistant). Notifications show only while the screen is on.

@@ -321,6 +321,7 @@ namespace Notifier
             string icon = q["icon"] ?? string.Empty;
             string chime = q["chime"] ?? string.Empty;
             string label = q["label"] ?? string.Empty;
+            string again = q["again"] ?? string.Empty;
             string[] fields =
                 path == "/camera" ? new[]
                 {
@@ -331,7 +332,9 @@ namespace Notifier
                     "camera/image", corner, size, seconds, url, title, message, fit, icon, chime,
                 }
                 : path == "/camera/message" ? new[] { "camera/message", message }
-                : path == "/camera/button" ? new[] { "camera/button", label, url }
+                : path == "/camera/button" ? (again.Length == 0
+                    ? new[] { "camera/button", label, url }
+                    : new[] { "camera/button", label, url, again })
                 : path == "/camera/close" ? new[] { "camera/close" }
                 : null;
             if (fields == null)
@@ -387,7 +390,7 @@ namespace Notifier
                     TryRespond(ctx, 409, "no window of its own on this TV");
                     return;
                 }
-                _actions.Enqueue(() => _camera.OfferButton(label, url, work => _actions.Enqueue(work)));
+                _actions.Enqueue(() => _camera.OfferButton(label, again, url, work => _actions.Enqueue(work)));
             }
             else if (path == "/camera/message")
             {
