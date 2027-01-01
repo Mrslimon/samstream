@@ -40,7 +40,7 @@ from homeassistant.components.media_player.const import (
     MediaPlayerState,
     MediaType,
 )
-from homeassistant.const import CONF_HOST, CONF_MAC
+from homeassistant.const import CONF_HOST
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, ServiceResponse, callback
 from homeassistant.exceptions import (
     HomeAssistantError,
@@ -489,10 +489,13 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         """Wake from standby, or Wake-on-LAN when the TV is unreachable."""
         coordinator = self.coordinator
         coordinator.note_contact("command: turn on")
+        macs = coordinator.wol_macs
+        # First, so a failing power key cannot skip them; harmless to a TV that is on.
+        for mac in macs[1:]:
+            with contextlib.suppress(SamstreamError, OSError):
+                await coordinator.tv.wake_on_lan(mac, coordinator.wol_target)
         await self._async_call(
-            coordinator.tv.power_on(
-                coordinator.config_entry.data.get(CONF_MAC), coordinator.wol_target
-            )
+            coordinator.tv.power_on(macs[0] if macs else None, coordinator.wol_target)
         )
         await coordinator.async_request_refresh()
 
@@ -2136,15 +2139,16 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
     async def _async_wait_until_on(self) -> None:
         """After waking the TV, give it time to accept the launch."""
         coordinator = self.coordinator
-        mac = coordinator.config_entry.data.get(CONF_MAC)
+        macs = coordinator.wol_macs
         for second in range(WAKE_WAIT_SECONDS):
             if await coordinator.tv.is_on():
                 return
-            if mac and second and second % WOL_REPEAT_SECONDS == 0:
+            if macs and second and second % WOL_REPEAT_SECONDS == 0:
                 # A missed wake-up: Wake-on-LAN again (never turns it off).
                 coordinator.note_contact("command: Wake-on-LAN again")
-                with contextlib.suppress(SamstreamError, OSError):
-                    await coordinator.tv.wake_on_lan(mac, coordinator.wol_target)
+                for mac in macs:
+                    with contextlib.suppress(SamstreamError, OSError):
+                        await coordinator.tv.wake_on_lan(mac, coordinator.wol_target)
             await asyncio.sleep(1)
         raise HomeAssistantError(
             translation_domain=DOMAIN, translation_key="tv_did_not_wake"

@@ -28,7 +28,8 @@ from aiosamstream import (
 )
 from aiosamstream.ipcontrol import IpControl
 from aiosamstream.ocf import CloudDevice, OcfTvState
-from homeassistant.const import CONF_HOST
+from aiosamstream.wol import normalize_mac
+from homeassistant.const import CONF_HOST, CONF_MAC
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -36,6 +37,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from .arp import ARP_FILE, parse_arp
 from .conflicts import entry_is_sleepy_frame
 from .const import (
     APP_SCAN_INTERVAL,
@@ -48,9 +50,11 @@ from .const import (
     CONF_OCF_SLEEP,
     CONF_QUIET_NOTIFIER,
     CONF_SCAN_INTERVAL,
+    CONF_SEEN_MAC,
     CONF_SOURCES_UNANSWERED,
     CONF_TV_SECRET,
     CONF_VOLUME_ANSWERED,
+    CONF_WOL_MAC,
     CONF_WOL_TARGET,
     DOMAIN,
     ISSUE_IP_CONTROL,
@@ -256,6 +260,45 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             entry.data[CONF_HOST]
         )
 
+    @property
+    def wol_macs(self) -> list[str]:
+        """The MACs to wake: the TV's own report, the wired one seen, the typed one."""
+        entry = self.config_entry
+        macs = (
+            entry.data.get(CONF_MAC),
+            entry.data.get(CONF_SEEN_MAC),
+            entry.options.get(CONF_WOL_MAC),
+        )
+        return list(dict.fromkeys(mac for mac in macs if mac))
+
+    async def _async_learn_wired_mac(self, info: DeviceInfo) -> None:
+        """Remember the MAC a wired TV really uses (#73).
+
+        It reports its Wi-Fi MAC even on a cable, which Wake-on-LAN cannot use.
+        The ARP table has the right one when Home Assistant is on the TV's
+        network; elsewhere (Docker bridge, another subnet) nothing is found.
+        """
+        if info.network_type != "wired":
+            return
+        try:
+            table = await self.hass.async_add_executor_job(ARP_FILE.read_text, "ascii")
+        except OSError, UnicodeDecodeError:
+            return
+        entry = self.config_entry
+        for address in (entry.data[CONF_HOST], info.ip):
+            found = parse_arp(table, str(address))
+            if not found["complete"]:
+                continue
+            try:
+                mac = normalize_mac(found["mac"])
+            except ValueError:
+                return
+            if mac not in (entry.data.get(CONF_MAC), entry.data.get(CONF_SEEN_MAC)):
+                self.hass.config_entries.async_update_entry(
+                    entry, data={**entry.data, CONF_SEEN_MAC: mac}
+                )
+            return
+
     async def _async_update_data(self) -> SamstreamState:
         previous = self.data
         revision = self._power_revision
@@ -447,6 +490,7 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             self._async_note_sleep(off=True, info=previous.info if previous else None)
             return SamstreamState(is_on=False, info=previous.info if previous else None)
 
+        await self._async_learn_wired_mac(info)
         is_on = info.power_on is not False
         self.note_contact("poll: on" if is_on else "poll: standby", None, started)
         if revision != self._power_revision and self.data is not None:

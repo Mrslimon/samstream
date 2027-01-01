@@ -16,6 +16,10 @@ CONF_TV_SECRET: Final = "tv_secret"
 # The TV's DUID (read over sdb once, kept for certificates covering every TV).
 CONF_DUID: Final = "duid"
 CONF_WOL_TARGET: Final = "wol_target"
+# A wired TV reports only its Wi-Fi MAC; the Ethernet one is typed by the user.
+CONF_WOL_MAC: Final = "wol_mac"
+# The MAC a wired TV was seen using on the network, found without asking.
+CONF_SEEN_MAC: Final = "seen_mac"
 CONF_HA_URL: Final = "ha_url"
 # Optional HTTPS address only the TV app uses, through the user's own proxy.
 CONF_TV_URL: Final = "tv_url"

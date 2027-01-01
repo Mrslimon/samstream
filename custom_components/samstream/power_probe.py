@@ -61,6 +61,7 @@ from homeassistant.helpers.system_info import async_get_system_info
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
+from .arp import ARP_FILE, parse_arp
 from .const import (
     CONF_AUTO_UPDATE,
     CONF_FRAME_POWER,
@@ -92,7 +93,6 @@ REST_PORT = 8001
 REST_TIMEOUT = 3.0
 TCP_TIMEOUT = 2.0
 DNS_TIMEOUT = 3.0
-ARP_FILE = Path("/proc/net/arp")
 # Ports tried in the snapshots only (one connection each, closed at once). 5353
 # is UDP: a TCP connect there means nothing, so mDNS gets a real query instead.
 SNAPSHOT_PORTS: dict[int, str] = {
@@ -612,25 +612,6 @@ class Redactor:
         if any(part in lowered for part in _HASH_KEYS):
             return f"h:{self.digest(text)}"
         return self.string(text, lowered)
-
-
-def parse_arp(text: str, ip: str) -> dict[str, Any]:
-    """Read one address out of /proc/net/arp."""
-    for line in text.splitlines()[1:]:
-        fields = line.split()
-        if len(fields) >= 4 and fields[0] == ip:  # noqa: PLR2004
-            try:
-                flags = int(fields[2], 16)
-            except ValueError:
-                flags = 0
-            return {
-                "present": True,
-                "flags": fields[2],
-                "complete": bool(flags & 2) and fields[3] != "00:00:00:00:00:00",
-                "mac": fields[3],
-                "device": fields[5] if len(fields) > 5 else None,  # noqa: PLR2004
-            }
-    return {"present": False, "complete": False}
 
 
 def parse_ssdp(data: bytes) -> dict[str, str]:

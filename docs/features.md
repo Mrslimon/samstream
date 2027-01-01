@@ -183,7 +183,7 @@ installed again after updating.
 Add `button_close: true` and the camera closes about 2 seconds after a confirmed press, going back
 to what was on before (or closing Samstream with `return_to_previous: false`).
 
-**On the corner box (experimental, not yet tried on a real TV)**
+**On the corner box**
 
 Add `corner: true` to the action above. When something else is playing, the camera shows in the
 corner with **OK: Unlock door** on it. **OK** opens the camera full screen, where the confirm

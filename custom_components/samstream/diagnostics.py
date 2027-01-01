@@ -25,8 +25,10 @@ from .const import (
     CONF_OCF_OWNER_PSK,
     CONF_OCF_PROFILE,
     CONF_OCF_TOKEN,
+    CONF_SEEN_MAC,
     CONF_TOKEN,
     CONF_TV_SECRET,
+    CONF_WOL_MAC,
 )
 from .ocf import async_get_service
 from .power_probe import async_last_capture
@@ -36,6 +38,8 @@ TO_REDACT = {
     CONF_TOKEN,
     CONF_TV_SECRET,
     CONF_MAC,
+    CONF_WOL_MAC,
+    CONF_SEEN_MAC,
     CONF_AUTHOR_P12,
     CONF_DISTRIBUTOR_P12,
     CONF_OCF_TOKEN,

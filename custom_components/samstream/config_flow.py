@@ -39,6 +39,7 @@ from aiosamstream.samsung_cert import (
     parse_callback,
     sign_in_url,
 )
+from aiosamstream.wol import normalize_mac
 from cryptography.exceptions import UnsupportedAlgorithm
 from homeassistant.components import webhook
 from homeassistant.config_entries import (
@@ -117,6 +118,7 @@ from .const import (
     CONF_VOICE,
     CONF_VOICE_SHOW,
     CONF_VOICE_WEBHOOK,
+    CONF_WOL_MAC,
     CONF_WOL_TARGET,
     CORNER_FITS,
     CORNER_SIZES,
@@ -1262,13 +1264,11 @@ class SamstreamOptionsFlow(_LocalControlSteps, _IpControlSteps, OptionsFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             target = user_input[CONF_WOL_TARGET].strip()
-            try:
-                ipaddress.IPv4Address(target)
-            except ValueError:
-                errors[CONF_WOL_TARGET] = "invalid_address"
-            else:
-                if target == self.config_entry.data[CONF_HOST]:
-                    errors[CONF_WOL_TARGET] = "wol_target_is_tv"
+            if error := _wol_target_error(target, self.config_entry.data[CONF_HOST]):
+                errors[CONF_WOL_TARGET] = error
+            wol_mac = _optional_mac(user_input.get(CONF_WOL_MAC, ""))
+            if wol_mac is None:
+                errors[CONF_WOL_MAC] = "invalid_mac"
             typed = user_input.get(CONF_TV_URL, "").strip()
             tv_url = parse_tv_url(typed) if typed else None
             if typed and tv_url is None:
@@ -1278,12 +1278,20 @@ class SamstreamOptionsFlow(_LocalControlSteps, _IpControlSteps, OptionsFlow):
                 options = {
                     key: value
                     for key, value in self.config_entry.options.items()
-                    if key not in (CONF_EXTRA_APPS, CONF_HDMI_NO_SPACE, CONF_TV_URL)
+                    if key
+                    not in (
+                        CONF_EXTRA_APPS,
+                        CONF_HDMI_NO_SPACE,
+                        CONF_TV_URL,
+                        CONF_WOL_MAC,
+                    )
                 }
                 if user_input.get(CONF_HDMI_NO_SPACE):
                     options[CONF_HDMI_NO_SPACE] = True  # stored only when switched on
                 if tv_url:
                     options[CONF_TV_URL] = tv_url
+                if wol_mac:
+                    options[CONF_WOL_MAC] = wol_mac
                 return self.async_create_entry(
                     data={
                         **options,
@@ -1322,6 +1330,14 @@ class SamstreamOptionsFlow(_LocalControlSteps, _IpControlSteps, OptionsFlow):
                         ),
                     ): bool,
                     # Suggested, not a default: emptying the field must clear it.
+                    vol.Optional(
+                        CONF_WOL_MAC,
+                        description={
+                            "suggested_value": self.config_entry.options.get(
+                                CONF_WOL_MAC, ""
+                            )
+                        },
+                    ): str,
                     vol.Optional(
                         CONF_TV_URL,
                         description={
@@ -1861,6 +1877,25 @@ def _devtools_fields(text: str) -> dict[str, str]:
 
 
 _CALLBACK_FIELDS = ("code", "state")
+
+
+def _wol_target_error(target: str, host: str) -> str | None:
+    """Why Wake-on-LAN cannot be sent to this address, if it cannot."""
+    try:
+        ipaddress.IPv4Address(target)
+    except ValueError:
+        return "invalid_address"
+    return "wol_target_is_tv" if target == host else None
+
+
+def _optional_mac(typed: str) -> str | None:
+    """Read the MAC: "" when left empty, None when it is not one."""
+    if not typed.strip():
+        return ""
+    try:
+        return normalize_mac(typed)
+    except ValueError:
+        return None
 
 
 def _error_key(err: BaseException) -> str:

@@ -115,6 +115,9 @@ Samsung's TVs set some hard limits. Samstream works around what it can; these re
 - **Waking the TV** needs *Power On with Mobile* (Wake-on-LAN) on the TV. With Home Assistant
   in Docker, discovery and Wake-on-LAN broadcasts may not reach the TV: add the TV by IP and
   set the Wake-on-LAN target under *Configure → Network*.
+- **A TV on a network cable** reports its Wi-Fi MAC address. Samstream finds the Ethernet
+  one by itself while the TV is on. If Home Assistant cannot see the TV's network (Docker
+  bridge, another subnet), enter it under *Configure → Network → Wired MAC address*.
 - **The dashboard card** appears once a TV is added (Home Assistant loads the integration
   only then).
 - **App logos** come from each app's public website icon; apps without a known site keep a

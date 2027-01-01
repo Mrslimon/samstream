@@ -2,6 +2,16 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.6.2b3 (2027-01-01)
+
+- **Fixed:** Turning on a TV connected by network cable. It reports its Wi-Fi
+  address, so Wake-on-LAN missed it. Samstream now finds the cable's address by
+  itself while the TV is on and wakes both; there is nothing to set (#73, thanks
+  @Geosr600). If Home Assistant cannot see the TV's network (Docker bridge,
+  another subnet), type it under **Configure → Network → Wired MAC address**.
+- **Confirmed:** `button_in_corner` works on a real TV (QLED Q90T, 2020)
+  (#72, thanks @figafado-cmyk).
+
 ## 0.6.2b2 (2026-12-31)
 
 - **New (experimental, not yet tried on a real TV):** `button_in_corner: true`
